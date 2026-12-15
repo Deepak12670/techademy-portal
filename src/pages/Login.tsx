@@ -54,7 +54,7 @@ export default function Login() {
               ))}
             </div>
           </div>
-          <p className="mt-6 text-xs text-slate-500">CloudCert Pro is an independent practice platform, not affiliated with any cloud provider.</p>
+          <p className="mt-6 text-xs text-slate-500">Techademy online assessments · practice questions on public cloud concepts, not affiliated with any cloud provider.</p>
         </div>
 
         {/* form */}

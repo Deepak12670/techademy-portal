@@ -270,15 +270,15 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         </section>
 
         {/* sidebar */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[320px] lg:overflow-y-auto scrollbar-thin [&>*]:shrink-0">
-          {/* webcam */}
-          <div className="overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80">
+        <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[320px] lg:overflow-y-auto scrollbar-thin [&>*]:shrink-0 pb-48 lg:pb-0">
+          {/* webcam: always on screen. Pinned at the top of the sidebar on desktop, floating bottom-right on smaller screens */}
+          <div className="fixed bottom-4 right-4 z-40 w-56 overflow-hidden rounded-xl bg-white shadow-lift ring-2 ring-navy-900/80 sm:w-64 lg:sticky lg:bottom-auto lg:right-auto lg:top-0 lg:z-20 lg:w-auto lg:shadow-card lg:ring-1 lg:ring-ink-200/80">
             <div className="relative aspect-video bg-navy-950">
               {media.stream ? <video ref={videoRef} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene, hue: a.hue }} className="h-full w-full" /> : <div className="grid h-full place-items-center text-slate-500"><CameraOff /></div>}
               <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white backdrop-blur"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />REC · monitored</div>
               {simCam && <span className="absolute right-2 top-2"><Pill tone="violet">Simulated</Pill></span>}
             </div>
-            <ul className="space-y-1.5 px-3.5 py-2.5 text-[13px]">
+            <ul className="hidden space-y-1.5 px-3.5 py-2.5 text-[13px] lg:block">
               <MonRow icon={<Camera size={14} />} label="Camera monitoring" value={camState === 'on' ? 'Active' : camState === 'sim' ? 'Simulated' : 'Unavailable'} ok={camState === 'on' || camState === 'sim'} />
               <MonRow icon={<ScanFace size={14} />} label="Face detection" value={face.status === 'running' ? faceLabel : simCam ? `${faceLabel} (sim)` : face.status === 'loading' ? 'Loading model…' : 'Unavailable'} ok={a.face === 'ok'} warn={a.face !== 'ok' && a.face !== 'unknown'} />
               {exam.rules.microphone && (

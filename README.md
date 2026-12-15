@@ -1,8 +1,8 @@
-# CloudCert Pro
+# Techademy
 
 An online certification exam and proctoring platform. Learners sit a timed cloud-certification exam while their browser monitors webcam, microphone level and screen activity. Proctors supervise candidates from a live control room and review flagged attempts with evidence. Admins manage exams, questions, people, risk settings and reports.
 
-CloudCert Pro is an independent product. It is not affiliated with, endorsed by or branded as any cloud provider or testing company.
+The practice questions cover public cloud concepts; the product is not affiliated with, endorsed by or branded as any cloud provider.
 
 ## Run it
 
@@ -18,8 +18,8 @@ npm run build:single   # one self-contained HTML file in dist-single/ (used for 
 | Role | Sign in with |
 |---|---|
 | Learner | `alex.morgan@learner.demo` + exam code `CC-4417` |
-| Proctor | `jordan.lee@cloudcert.demo` |
-| Admin | `sam.rivera@cloudcert.demo` |
+| Proctor | `jordan.lee@techademy.demo` |
+| Admin | `sam.rivera@techademy.demo` |
 
 Open the learner in one tab and the proctor in another tab of the same browser. The two views stay in sync: questions the learner asks, warnings the proctor sends, events and progress all show up on both sides.
 

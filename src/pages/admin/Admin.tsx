@@ -285,7 +285,7 @@ function ExamEditor({ initial, isNew, onClose }: { initial: Exam; isNew: boolean
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-3">
           <h4 className="text-[13px] font-semibold text-ink-900">Details & schedule</h4>
-          <Field label="Title"><input id="ex-title" className={inputCls} value={e.title} onChange={(x) => up({ title: x.target.value })} placeholder="CloudCert SysOps Mock Assessment" /></Field>
+          <Field label="Title"><input id="ex-title" className={inputCls} value={e.title} onChange={(x) => up({ title: x.target.value })} placeholder="Techademy Cloud SysOps Mock Assessment" /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Exam code"><input id="ex-code" className={inputCls} value={e.code} onChange={(x) => up({ code: x.target.value.toUpperCase() })} placeholder="SOA-M01" /></Field>
             <Field label="Batch"><select id="ex-batch" className={inputCls} value={e.batch} onChange={(x) => up({ batch: x.target.value })}>{batches.map((b) => <option key={b}>{b}</option>)}</select></Field>

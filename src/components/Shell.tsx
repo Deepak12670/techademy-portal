@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { actions, me, useStore, type AdminTab, type Route } from '../lib/store';
 import { BACKEND_MODE } from '../lib/backend';
 import { Logo } from './SimFeed';
+import { ProctorNotifier } from './ProctorNotifier';
 import { cx, initials } from './ui';
 
 export function DemoBanner({ dark = false }: { dark?: boolean }) {
@@ -57,6 +58,7 @@ export function ProctorShell({ children, active, right }: { children: ReactNode;
         </div>
       </header>
       <main className="flex-1">{children}</main>
+      <ProctorNotifier />
     </div>
   );
 }
@@ -127,7 +129,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-16 max-w-6xl items-center px-4"><Logo /><div className="ml-auto"><UserChip /></div></div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
-      <footer className="border-t border-ink-200 bg-white py-4 text-center text-xs text-ink-500">CloudCert Pro is an independent practice platform and is not affiliated with any cloud provider.</footer>
+      <footer className="border-t border-ink-200 bg-white py-4 text-center text-xs text-ink-500">Techademy online assessments · practice questions on public cloud concepts, not affiliated with any cloud provider.</footer>
     </div>
   );
 }

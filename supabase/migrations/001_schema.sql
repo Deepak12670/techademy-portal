@@ -1,4 +1,4 @@
--- CloudCert Pro · production schema for Supabase (free plan)
+-- Techademy · production schema for Supabase (free plan)
 -- Run with: supabase db push   (or paste into the SQL editor)
 -- Principles:
 --   * The browser only ever holds the anon key. Every table has RLS on.

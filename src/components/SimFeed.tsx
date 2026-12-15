@@ -94,8 +94,8 @@ export function Logo({ dark = false, size = 'md' }: { dark?: boolean; size?: 'sm
         <path d="m12.5 19 2.6 2.6 5.4-5.6" fill="none" stroke="#5eead4" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <div className="leading-none">
-        <div className={`text-[15px] font-bold tracking-tight ${dark ? 'text-white' : 'text-ink-900'}`}>CloudCert <span className="text-brand-500">Pro</span></div>
-        {size === 'md' && <div className={`mt-0.5 text-[11px] ${dark ? 'text-slate-400' : 'text-ink-500'}`}>Certification & Proctoring</div>}
+        <div className={`text-[15px] font-bold tracking-tight ${dark ? 'text-white' : 'text-ink-900'}`}>Techademy</div>
+        {size === 'md' && <div className={`mt-0.5 text-[11px] ${dark ? 'text-slate-400' : 'text-ink-500'}`}>Assessments & Proctoring</div>}
       </div>
     </div>
   );

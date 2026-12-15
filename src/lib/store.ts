@@ -38,7 +38,7 @@ export interface State extends SeedState {
   now: number;
 }
 
-const KEY = 'cloudcert-demo-v3';
+const KEY = 'techademy-demo-v1';
 const TAB = Math.random().toString(36).slice(2);
 
 function load(): State {

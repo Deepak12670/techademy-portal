@@ -37,8 +37,8 @@ const NAMES = [
 export const DEMO = {
   learnerEmail: 'alex.morgan@learner.demo',
   examCode: 'CC-4417',
-  proctorEmail: 'jordan.lee@cloudcert.demo',
-  adminEmail: 'sam.rivera@cloudcert.demo',
+  proctorEmail: 'jordan.lee@techademy.demo',
+  adminEmail: 'sam.rivera@techademy.demo',
 };
 
 export interface SeedState {
@@ -74,8 +74,8 @@ export function buildSeed(now = Date.now()): SeedState {
   const users: User[] = [
     { id: 'u-alex', name: 'Alex Morgan', email: DEMO.learnerEmail, role: 'learner', candidateId: 'CC-10001', batch: 'CC-2026-B4', avatarHue: 210 },
     { id: 'u-jordan', name: 'Jordan Lee', email: DEMO.proctorEmail, role: 'proctor' },
-    { id: 'u-mira', name: 'Mira Kapoor', email: 'mira.kapoor@cloudcert.demo', role: 'proctor' },
-    { id: 'u-tom', name: 'Tomás Ortega', email: 'tomas.ortega@cloudcert.demo', role: 'proctor' },
+    { id: 'u-mira', name: 'Mira Kapoor', email: 'mira.kapoor@techademy.demo', role: 'proctor' },
+    { id: 'u-tom', name: 'Tomás Ortega', email: 'tomas.ortega@techademy.demo', role: 'proctor' },
     { id: 'u-sam', name: 'Sam Rivera', email: DEMO.adminEmail, role: 'admin' },
   ];
   NAMES.forEach((name, i) => {
@@ -95,22 +95,22 @@ export function buildSeed(now = Date.now()): SeedState {
   const allIds = QUESTIONS.map((q) => q.id);
   const exams: Exam[] = [
     {
-      id: 'EX-2412', code: 'SAA-P01', title: 'CloudCert Solutions Architect – Associate (Practice)', batch: 'CC-2026-B4', date: ymd(today),
+      id: 'EX-2412', code: 'SAA-P01', title: 'Techademy Cloud Solutions Architect – Associate (Practice)', batch: 'CC-2026-B4', date: ymd(today),
       windowStart: hhmm(liveExamStartedAt - 15 * 60_000), windowEnd: hhmm(liveExamStartedAt + 150 * 60_000), durationMin: 60,
       questionIds: allIds, shuffle: true, rules: { ...defaultRules }, status: 'live', proctorIds: ['u-jordan', 'u-mira'], resultsReleased: false, passMark: 70,
     },
     {
-      id: 'EX-2398', code: 'CPF-M02', title: 'CloudCert Cloud Practitioner Foundations', batch: 'CC-2026-B4', date: addDays(-7),
+      id: 'EX-2398', code: 'CPF-M02', title: 'Techademy Cloud Practitioner Foundations', batch: 'CC-2026-B4', date: addDays(-7),
       windowStart: '10:00', windowEnd: '13:00', durationMin: 45, questionIds: allIds.slice(0, 20), shuffle: true,
       rules: { ...defaultRules, tabSwitchLimit: 3 }, status: 'closed', proctorIds: ['u-jordan'], resultsReleased: true, passMark: 65,
     },
     {
-      id: 'EX-2420', code: 'DVA-P01', title: 'CloudCert Developer – Associate (Practice)', batch: 'CC-2026-B5', date: addDays(4),
+      id: 'EX-2420', code: 'DVA-P01', title: 'Techademy Cloud Developer – Associate (Practice)', batch: 'CC-2026-B5', date: addDays(4),
       windowStart: '14:00', windowEnd: '17:00', durationMin: 75, questionIds: allIds.filter((_, i) => i % 2 === 0), shuffle: true,
       rules: { ...defaultRules, microphone: false }, status: 'scheduled', proctorIds: ['u-tom'], resultsReleased: false, passMark: 72,
     },
     {
-      id: 'EX-2431', code: 'SOA-M01', title: 'CloudCert SysOps Mock Assessment', batch: 'CC-2026-B5', date: addDays(11),
+      id: 'EX-2431', code: 'SOA-M01', title: 'Techademy Cloud SysOps Mock Assessment', batch: 'CC-2026-B5', date: addDays(11),
       windowStart: '09:30', windowEnd: '12:30', durationMin: 90, questionIds: [], shuffle: true,
       rules: { ...defaultRules }, status: 'draft', proctorIds: [], resultsReleased: false, passMark: 70,
     },

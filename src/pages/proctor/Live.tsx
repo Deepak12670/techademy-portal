@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity, AlertOctagon, ArrowUpRight, Bell, CheckCheck, CheckCircle2, Clock, Flag, Megaphone, MessageSquare, Radio, ScanFace, Search, Send, Users, WifiOff,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { actions, attemptRisk, toast, useStore, type State } from '../../lib/store';
 import { EVENT_META, RISK_ORDER, RISK_STYLE } from '../../lib/risk';
 import type { Attempt, ProctorEvent, RiskLevel } from '../../lib/types';
@@ -61,21 +61,7 @@ export default function Live() {
       return x.u.name.localeCompare(y.u.name);
     });
 
-  // instant alerts for serious new events
-  const seen = useRef<Set<string>>(new Set(s.events.map((e) => e.id)));
-  const lastToast = useRef(0);
-  useEffect(() => {
-    for (const e of s.events) {
-      if (seen.current.has(e.id)) continue;
-      seen.current.add(e.id);
-      if (!EVENT_META[e.type].serious || Date.now() - lastToast.current < 3500) continue;
-      const a = s.attempts[e.attemptId];
-      if (a?.examId !== examId) continue;
-      lastToast.current = Date.now();
-      const u = s.users.find((x) => x.id === a.userId);
-      toast({ tone: e.severity === 'critical' ? 'danger' : 'warning', title: `${EVENT_META[e.type].label}`, body: `${u?.name} · ${u?.candidateId}${e.simulated ? ' · simulated' : ''}` });
-    }
-  }, [s.events, s.attempts, s.users, examId]);
+  // every new event and learner message raises a proctor notification (components/ProctorNotifier)
 
   const elapsed = exam ? Math.max(0, Math.round((s.now - s.liveExamStartedAt) / 1000)) : 0;
 
