@@ -1,3 +1,4 @@
+import { SIM_QUESTIONS } from './replies';
 import { useSyncExternalStore } from 'react';
 import type {
   Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
@@ -387,7 +388,7 @@ function simTick() {
     const pool = Object.values(attempts).filter((a) => !a.live && a.status === 'in_progress' && a.examId === 'EX-2412');
     const a = pool[Math.floor(R() * pool.length)];
     if (a) {
-      const texts = ['Is question 14 asking about Multi-AZ or read replicas?', 'My webcam light turned off for a second, is it still working?', 'Can I use scratch paper?', 'The timer jumped, is that normal?'];
+      const texts = SIM_QUESTIONS;
       const u = s.users.find((x) => x.id === a.userId)!;
       set((st) => ({ messages: [...st.messages, { id: uid('m'), examId: a.examId, attemptId: a.id, from: 'learner', fromName: u.name, kind: 'message', text: texts[Math.floor(R() * texts.length)], at: now, readByLearner: true, readByProctor: false }] }));
     }

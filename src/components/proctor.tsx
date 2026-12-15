@@ -4,6 +4,7 @@ import { actions, toast } from '../lib/store';
 import type { Attempt, SnapshotSpec } from '../lib/types';
 import { Button, Modal, cx, inputCls } from './ui';
 import { SimFeed } from './SimFeed';
+import { suggestReplies } from '../lib/replies';
 
 export function feedScene(a: Attempt): SnapshotSpec['scene'] {
   if (a.status === 'disconnected' || a.camera !== 'on') return 'dark';
@@ -67,5 +68,28 @@ export function AnnounceModal({ examId, open, onClose, count }: { examId: string
       <textarea id="announce-text" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message to everyone in this exam…" className={inputCls + ' mt-3 resize-none'} />
       <p className="mt-2 text-xs text-ink-500">Appears on every learner’s screen with a short sound, and is stored in the exam log.</p>
     </Modal>
+  );
+}
+
+/**
+ * Ready answers to common learner questions, shown above the proctor's reply box.
+ * The one matching the learner's latest message comes first and is highlighted.
+ * Clicking puts the answer in the box so the proctor can edit it before sending.
+ */
+export function QuickReplies({ learnerText, onPick, disabled }: { learnerText?: string; onPick: (text: string) => void; disabled?: boolean }) {
+  const list = suggestReplies(learnerText);
+  return (
+    <div className="border-t border-ink-100 px-2 pt-2">
+      <p className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-500">Quick answers</p>
+      <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin" data-testid="quick-replies">
+        {list.map((r) => (
+          <button key={r.label} type="button" disabled={disabled} title={r.text} onClick={() => onPick(r.text)}
+            className={cx('shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-medium ring-1 transition disabled:opacity-40',
+              r.match ? 'bg-brand-600 text-white ring-brand-600 hover:bg-brand-700' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50')}>
+            {r.match && '★ '}{r.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

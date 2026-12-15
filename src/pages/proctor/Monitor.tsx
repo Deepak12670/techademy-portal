@@ -5,7 +5,7 @@ import { actions, attemptRisk, examOf, me, remainingSec, toast, useStore, userOf
 import { EVENT_META } from '../../lib/risk';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Card, CardHeader, Empty, Field, Modal, Pill, RiskBadge, SeverityBadge, SimTag, ago, cx, fmtTime, hms, inputCls } from '../../components/ui';
-import { CandidateFeed, MessageModal } from '../../components/proctor';
+import { CandidateFeed, MessageModal, QuickReplies } from '../../components/proctor';
 import { SimFeed } from '../../components/SimFeed';
 
 export default function Monitor({ attemptId }: { attemptId: string }) {
@@ -137,7 +137,8 @@ export default function Monitor({ attemptId }: { attemptId: string }) {
                 ))}
                 <div ref={chatEnd} />
               </div>
-              <form onSubmit={(e) => { e.preventDefault(); if (!chat.trim()) return; actions.sendMessage({ examId: exam.id, attemptId: a.id, from: 'proctor', fromName: user.name, kind: 'message', text: chat.trim() }); setChat(''); }} className="flex gap-2 border-t border-ink-100 p-2">
+              <QuickReplies disabled={done} learnerText={[...thread].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setChat(x); document.getElementById('monitor-chat')?.focus(); }} />
+              <form onSubmit={(e) => { e.preventDefault(); if (!chat.trim()) return; actions.sendMessage({ examId: exam.id, attemptId: a.id, from: 'proctor', fromName: user.name, kind: 'message', text: chat.trim() }); setChat(''); }} className="flex gap-2 p-2 pt-1">
                 <input id="monitor-chat" value={chat} onChange={(e) => setChat(e.target.value)} placeholder={done ? 'Attempt closed' : 'Message candidate…'} disabled={done} className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
                 <Button size="sm" className="h-9" disabled={done} aria-label="Send"><Send size={14} /></Button>
               </form>

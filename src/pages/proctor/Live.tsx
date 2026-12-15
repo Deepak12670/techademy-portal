@@ -8,7 +8,7 @@ import { EVENT_META, RISK_ORDER, RISK_STYLE } from '../../lib/risk';
 import type { Attempt, ProctorEvent, RiskLevel } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Counter, Empty, RiskBadge, SeverityBadge, SimTag, Tabs, ago, cx, fmtTime, hms, initials, inputCls } from '../../components/ui';
-import { AnnounceModal, CandidateFeed, MessageModal } from '../../components/proctor';
+import { AnnounceModal, CandidateFeed, MessageModal, QuickReplies } from '../../components/proctor';
 
 type Filter = 'all' | 'high' | 'medium' | 'low' | 'disconnected';
 type Sort = 'risk' | 'progress' | 'name' | 'activity';
@@ -283,7 +283,8 @@ function Inbox({ examId }: { examId: string }) {
             </div>
           ))}
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; actions.sendMessage({ examId, attemptId: t.id, from: 'proctor', fromName: 'Proctor', kind: 'message', text: text.trim() }); setText(''); }} className="flex gap-2 border-t border-ink-100 p-2">
+        <QuickReplies learnerText={[...t.list].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setText(x); document.getElementById('proctor-reply')?.focus(); }} />
+        <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; actions.sendMessage({ examId, attemptId: t.id, from: 'proctor', fromName: 'Proctor', kind: 'message', text: text.trim() }); setText(''); }} className="flex gap-2 p-2 pt-1">
           <input id="proctor-reply" value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
           <Button size="sm" className="h-9" aria-label="Send reply"><Send size={14} /></Button>
         </form>
