@@ -1,0 +1,477 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertTriangle, BellRing, Bookmark, BookmarkCheck, Camera, CameraOff, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FlaskConical,
+  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, ScanFace, Send, ShieldCheck, Wifi, WifiOff,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { actions, examOf, remainingSec, useStore, userOf, toast } from '../../lib/store';
+import { chime, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
+import { BACKEND_MODE } from '../../lib/backend';
+import { EVENT_META } from '../../lib/risk';
+import type { EventType, Question } from '../../lib/types';
+import { Button, Modal, Pill, cx, fmtShort, hms } from '../../components/ui';
+import { SimFeed } from '../../components/SimFeed';
+
+const POLITE: Partial<Record<EventType, string>> = {
+  no_face: 'We can’t see your face. Please sit in front of the camera.',
+  multiple_faces: 'More than one person appears to be in view. Please make sure you are alone.',
+  looking_away: 'Please keep your eyes on the exam screen.',
+  tab_switch: 'Leaving the exam window is logged. Please stay on this page.',
+  fullscreen_exit: 'Please return to full screen to continue.',
+  copy_paste: 'Copy, paste and right-click are disabled during the exam.',
+  voice: 'Talking was detected. Please work silently.',
+  camera_off: 'Your camera stopped. Please re-enable it.',
+  network_lost: 'Connection lost. Your answers are kept and will sync when you reconnect.',
+};
+
+export default function Exam({ attemptId }: { attemptId: string }) {
+  const s = useStore();
+  const a = s.attempts[attemptId];
+  const exam = examOf(a, s);
+  const user = userOf(a, s);
+  const qmap = useMemo(() => Object.fromEntries(s.questions.map((q) => [q.id, q])), [s.questions]);
+  const order = a.questionOrder;
+  const idx = Math.min(a.currentIndex, order.length - 1);
+  const q: Question = qmap[order[idx]];
+  const remaining = remainingSec(a, exam, s.now);
+  const [tick, setTick] = useState(Date.now());
+  const liveRemaining = remainingSec(a, exam, tick);
+
+  const [confirm, setConfirm] = useState(false);
+  const [fs, setFs] = useState(!!document.fullscreenElement);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [warning, setWarning] = useState<{ text: string; type: EventType } | null>(null);
+  const [savedAt, setSavedAt] = useState<number>(Date.now());
+  const [chatOpen, setChatOpen] = useState(true);
+  const [simCam, setSimCam] = useState(false);
+  const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
+
+  /* -------------------------- sensors -------------------------- */
+  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, true);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (videoRef.current && media.stream) { videoRef.current.srcObject = media.stream; videoRef.current.play().catch(() => {}); setVideoEl(videoRef.current); }
+  }, [media.stream]);
+  useEffect(() => { if (media.cam === 'blocked' || media.cam === 'unavailable') { if (BACKEND_MODE === 'demo') setSimCam(true); } }, [media.cam]);
+  const face = useFaceDetector(videoEl, !!media.stream);
+
+  const active = a.status === 'in_progress' && !a.pausedAt;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  const lastWarn = useRef<Record<string, number>>({});
+  const log = useCallback((type: EventType, dur = 0, simulated = false) => {
+    if (!activeRef.current) return;
+    const shot = snapshot(videoRef.current);
+    actions.logEvent(attemptId, type, dur, simulated, shot);
+    const now = Date.now();
+    if (!lastWarn.current[type] || now - lastWarn.current[type] > 8000) {
+      lastWarn.current[type] = now;
+      setWarning({ text: POLITE[type] ?? EVENT_META[type].label, type });
+      chime();
+    }
+  }, [attemptId]);
+
+  // Face episodes → events (sustained thresholds avoid flicker false positives)
+  const episode = useRef<{ kind: 'none' | 'multi' | 'away' | null; since: number; logged: boolean }>({ kind: null, since: 0, logged: false });
+  useEffect(() => {
+    const r = face.reading;
+    if (!r) return;
+    const kind = r.faces === 0 ? 'none' : r.faces > 1 ? 'multi' : r.yaw !== null && Math.abs(r.yaw) > 0.45 ? 'away' : null;
+    actions.setDevice(attemptId, { face: kind === 'none' ? 'none' : kind === 'multi' ? 'multiple' : kind === 'away' ? 'away' : 'ok' });
+    const ep = episode.current;
+    if (kind !== ep.kind) {
+      if (ep.kind && ep.logged === false) {
+        const dur = (Date.now() - ep.since) / 1000;
+        const need = ep.kind === 'none' ? 3 : ep.kind === 'multi' ? 1.5 : exam.rules.lookAwaySeconds;
+        if (dur >= need) log(ep.kind === 'none' ? 'no_face' : ep.kind === 'multi' ? 'multiple_faces' : 'looking_away', Math.round(dur));
+      }
+      episode.current = { kind, since: Date.now(), logged: false };
+    } else if (kind && !ep.logged) {
+      const dur = (Date.now() - ep.since) / 1000;
+      const need = kind === 'none' ? 3 : kind === 'multi' ? 1.5 : exam.rules.lookAwaySeconds;
+      if (dur >= need) { ep.logged = true; log(kind === 'none' ? 'no_face' : kind === 'multi' ? 'multiple_faces' : 'looking_away', Math.round(dur)); }
+    }
+  }, [face.reading, attemptId, exam.rules.lookAwaySeconds, log]);
+
+  // Camera / mic tracks ending
+  useEffect(() => { if (media.cam === 'ended') log('camera_off'); if (media.mic === 'ended') log('mic_off'); }, [media.cam, media.mic, log]);
+  useEffect(() => {
+    actions.setDevice(attemptId, { camera: media.cam === 'on' || simCam ? 'on' : media.cam === 'blocked' ? 'blocked' : 'off', mic: !exam.rules.microphone ? 'off' : media.mic === 'on' || simCam ? 'on' : media.mic === 'blocked' ? 'blocked' : 'off' });
+  }, [media.cam, media.mic, simCam, attemptId, exam.rules.microphone]);
+
+  // Voice (level only, nothing recorded). Muted briefly while our own chime plays.
+  const micLevel = useVoiceDetector(media.stream, exam.rules.noiseThreshold, (sec) => log('voice', sec), !!warning);
+
+  // Browser events
+  useEffect(() => {
+    let blurTimer: number | undefined;
+    const vis = () => { if (document.visibilityState === 'hidden') { window.clearTimeout(blurTimer); log('tab_switch'); } };
+    const blur = () => { blurTimer = window.setTimeout(() => { if (document.visibilityState === 'visible' && !document.hasFocus()) log('tab_switch'); }, 600); };
+    const fsc = () => { const on = !!document.fullscreenElement; setFs(on); if (!on && exam.rules.fullscreen) log('fullscreen_exit'); };
+    const off = () => { setOnline(false); actions.setConnection(attemptId, false); log('network_lost'); };
+    const on = () => { setOnline(true); actions.setConnection(attemptId, true); toast({ tone: 'success', title: 'Back online', body: 'Your answers are synced.' }); };
+    const block = (e: Event) => { e.preventDefault(); log('copy_paste'); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('blur', blur);
+    document.addEventListener('fullscreenchange', fsc);
+    window.addEventListener('offline', off);
+    window.addEventListener('online', on);
+    ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.addEventListener(t, block));
+    return () => {
+      document.removeEventListener('visibilitychange', vis); window.removeEventListener('blur', blur); document.removeEventListener('fullscreenchange', fsc);
+      window.removeEventListener('offline', off); window.removeEventListener('online', on); ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.removeEventListener(t, block));
+    };
+  }, [attemptId, exam.rules.fullscreen, log]);
+
+  // Snapshots: near-live tile for the proctor grid (every 20 s) — real camera only
+  useEffect(() => {
+    if (!media.stream) return;
+    const id = window.setInterval(() => { const sh = snapshot(videoRef.current, 0.5); if (sh) actions.setLiveSnap(attemptId, sh); }, 20000);
+    return () => window.clearInterval(id);
+  }, [media.stream, attemptId]);
+
+  // Timer + auto-submit + 30 s autosave heartbeat
+  useEffect(() => {
+    const id = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (a.status === 'in_progress' && liveRemaining <= 0) { actions.submitAttempt(attemptId, 'timeout'); }
+  }, [liveRemaining, a.status, attemptId]);
+  useEffect(() => {
+    const id = window.setInterval(() => { if (activeRef.current) setSavedAt(Date.now()); }, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (a.status === 'submitted' || a.status === 'terminated') {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      actions.navigate({ name: 'learner-done', attemptId });
+    }
+  }, [a.status, attemptId]);
+
+  /* ---------------------- proctor messages ---------------------- */
+  const msgs = s.messages.filter((m) => m.examId === exam.id && (m.attemptId === attemptId || !m.attemptId) && m.at >= (a.startedAt ?? 0) - 3600_000);
+  const pendingAck = msgs.find((m) => m.from === 'proctor' && m.needsAck && !m.acked && m.attemptId === attemptId);
+  const unread = msgs.filter((m) => !m.readByLearner && m.from !== 'learner').length;
+  const seen = useRef(new Set<string>(msgs.map((m) => m.id)));
+  useEffect(() => {
+    for (const m of msgs) {
+      if (seen.current.has(m.id)) continue;
+      seen.current.add(m.id);
+      if (m.from === 'proctor') {
+        chime();
+        if (!m.needsAck) toast({ tone: m.kind === 'warning' ? 'warning' : 'info', title: m.kind === 'announcement' ? 'Announcement from proctor' : 'Message from proctor', body: m.text });
+      }
+    }
+  }, [msgs]);
+
+  /* ------------------------- answers --------------------------- */
+  const sel = a.answers[q.id] ?? [];
+  const choose = (opt: string) => {
+    if (!active) return;
+    let next: string[];
+    if (q.type === 'single') next = [opt];
+    else next = sel.includes(opt) ? sel.filter((x) => x !== opt) : [...sel, opt].slice(-(q.selectCount ?? 2));
+    actions.saveAnswer(attemptId, q.id, next.sort());
+    setSavedAt(Date.now());
+  };
+  const go = (i: number) => actions.setIndex(attemptId, Math.max(0, Math.min(order.length - 1, i)));
+  const answeredCount = order.filter((id) => (a.answers[id]?.length ?? 0) > 0).length;
+  const markedCount = a.marked.length;
+
+  const toggleFs = async () => {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
+    catch { toast({ tone: 'warning', title: 'Full screen is not allowed here', body: 'Open the portal on its own URL to use full screen.' }); }
+  };
+
+  const timerTone = liveRemaining <= 300 ? 'bg-red-600 text-white' : liveRemaining <= 600 ? 'bg-amber-400 text-navy-950' : 'bg-white/10 text-white';
+  const camState = simCam ? 'sim' : media.cam;
+  const scene = simCam ? simFace : 'normal';
+  const faceLabel = a.face === 'ok' ? 'Face detected' : a.face === 'none' ? 'No face detected' : a.face === 'multiple' ? 'Multiple faces' : a.face === 'away' ? 'Looking away' : 'Starting…';
+
+  return (
+    <div className="flex h-screen min-h-[600px] flex-col bg-[#eef1f5]">
+      {/* ===== header ===== */}
+      <header className="z-20 bg-navy-900 text-white">
+        <div className="flex h-14 items-center gap-3 px-3 sm:px-5">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-600"><ShieldCheck size={17} /></div>
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-[14px] font-semibold">{exam.title}</p>
+            <p className="truncate text-[11.5px] text-slate-400">{user.name} · ID {user.candidateId} · Attempt {a.attemptNo}</p>
+          </div>
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+            <StatusChip ok={camState === 'on' || camState === 'sim'} icon={camState === 'on' || camState === 'sim' ? <Camera size={14} /> : <CameraOff size={14} />} label={camState === 'sim' ? 'Camera (sim)' : camState === 'on' ? 'Camera' : 'Camera off'} />
+            {exam.rules.microphone && <StatusChip ok={media.mic === 'on' || simCam} icon={media.mic === 'on' || simCam ? <Mic size={14} /> : <MicOff size={14} />} label="Mic" />}
+            <StatusChip ok={online} icon={online ? <Wifi size={14} /> : <WifiOff size={14} />} label={online ? 'Online' : 'Offline'} />
+            <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
+            <div className={cx('flex h-9 items-center gap-2 rounded-lg px-3 font-mono text-[17px] font-semibold tabular-nums transition-colors', timerTone)} aria-live="polite" title="Time remaining">
+              <Clock size={16} />{hms(liveRemaining)}
+            </div>
+          </div>
+        </div>
+        <div className="h-1 bg-white/5"><motion.div className="h-full bg-brand-500" animate={{ width: `${(answeredCount / order.length) * 100}%` }} /></div>
+      </header>
+
+      {!fs && exam.rules.fullscreen && active && (
+        <div className="flex items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">
+          <AlertTriangle size={15} />This exam requires full screen.
+          <button onClick={toggleFs} className="font-semibold underline underline-offset-2">Return to full screen</button>
+        </div>
+      )}
+
+      {/* ===== body ===== */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:p-5 lg:flex-row lg:overflow-hidden">
+        {/* question */}
+        <section className="flex min-h-0 flex-1 flex-col rounded-xl bg-white shadow-card ring-1 ring-ink-200/80">
+          <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-5 py-3.5">
+            <h2 className="text-[15px] font-semibold text-ink-900">Question {idx + 1} <span className="font-normal text-ink-400">of {order.length}</span></h2>
+            <Pill tone="blue">{q.domain}</Pill>
+            <Pill>{q.marks} marks</Pill>
+            {q.type === 'multi' && <Pill tone="amber">Select {q.selectCount ?? 2}</Pill>}
+            <span className="ml-auto flex items-center gap-1.5 text-xs text-ink-500"><CheckCircle2 size={13} className="text-emerald-600" />All answers saved · {fmtShort(savedAt)}</span>
+          </div>
+
+          <AnimatePresence mode="wait">
+            <motion.div key={q.id} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.16 }} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 scrollbar-thin sm:px-7">
+              <p className="max-w-3xl select-none text-[16px] leading-relaxed text-ink-900">{q.text}</p>
+              {q.code && <CodeBlock lang={q.code.lang} body={q.code.body} />}
+              <p className="mt-6 text-[13px] font-medium text-ink-500">{q.type === 'single' ? 'Choose one answer.' : `Choose ${q.selectCount ?? 2} answers.`}</p>
+              <div className="mt-2.5 max-w-3xl space-y-2.5" role={q.type === 'single' ? 'radiogroup' : 'group'}>
+                {q.options.map((o) => {
+                  const on = sel.includes(o.id);
+                  return (
+                    <button key={o.id} id={`opt-${o.id}`} onClick={() => choose(o.id)} role={q.type === 'single' ? 'radio' : 'checkbox'} aria-checked={on} disabled={!active}
+                      className={cx('group flex w-full items-start gap-3.5 rounded-xl px-4 py-3.5 text-left ring-1 transition-all', on ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50 hover:ring-ink-300')}>
+                      <span className={cx('mt-0.5 grid h-5 w-5 shrink-0 place-items-center border-2 transition', q.type === 'single' ? 'rounded-full' : 'rounded-[5px]', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300 bg-white group-hover:border-ink-400')}>
+                        {on && (q.type === 'single' ? <span className="h-2 w-2 rounded-full bg-white" /> : <svg width="11" height="11" viewBox="0 0 12 12"><path d="m2 6 3 3 5-6" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" /></svg>)}
+                      </span>
+                      <span className="flex-1 select-none text-[15px] leading-snug text-ink-800"><b className="mr-2 font-semibold text-ink-500">{o.id}.</b>{o.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </AnimatePresence>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 bg-ink-50/50 px-4 py-3 sm:px-5">
+            <Button variant="secondary" onClick={() => actions.toggleMark(attemptId, q.id)} className={cx(a.marked.includes(q.id) && 'bg-amber-50 text-amber-800 ring-amber-300 hover:bg-amber-100')}>
+              {a.marked.includes(q.id) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{a.marked.includes(q.id) ? 'Marked for review' : 'Mark for review'}
+            </Button>
+            <div className="ml-auto flex gap-2">
+              <Button variant="secondary" onClick={() => go(idx - 1)} disabled={idx === 0}><ChevronLeft size={16} />Previous</Button>
+              {idx < order.length - 1
+                ? <Button onClick={() => go(idx + 1)}>Save & next<ChevronRight size={16} /></Button>
+                : <Button variant="success" onClick={() => setConfirm(true)}>Review & submit</Button>}
+              {idx < order.length - 1 && <Button variant="danger" className="hidden sm:inline-flex" onClick={() => setConfirm(true)}>Submit exam</Button>}
+            </div>
+          </div>
+        </section>
+
+        {/* sidebar */}
+        <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[320px] lg:overflow-y-auto scrollbar-thin [&>*]:shrink-0">
+          {/* webcam */}
+          <div className="overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80">
+            <div className="relative aspect-video bg-navy-950">
+              {media.stream ? <video ref={videoRef} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene, hue: a.hue }} className="h-full w-full" /> : <div className="grid h-full place-items-center text-slate-500"><CameraOff /></div>}
+              <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white backdrop-blur"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />REC · monitored</div>
+              {simCam && <span className="absolute right-2 top-2"><Pill tone="violet">Simulated</Pill></span>}
+            </div>
+            <ul className="space-y-1.5 px-3.5 py-2.5 text-[13px]">
+              <MonRow icon={<Camera size={14} />} label="Camera monitoring" value={camState === 'on' ? 'Active' : camState === 'sim' ? 'Simulated' : 'Unavailable'} ok={camState === 'on' || camState === 'sim'} />
+              <MonRow icon={<ScanFace size={14} />} label="Face detection" value={face.status === 'running' ? faceLabel : simCam ? `${faceLabel} (sim)` : face.status === 'loading' ? 'Loading model…' : 'Unavailable'} ok={a.face === 'ok'} warn={a.face !== 'ok' && a.face !== 'unknown'} />
+              {exam.rules.microphone && (
+                <li className="flex items-center gap-2 text-ink-600"><Mic size={14} className="text-ink-400" /><span className="flex-1">Sound level</span>
+                  <span className="flex h-2 w-20 overflow-hidden rounded-full bg-ink-100"><span className={cx('h-full transition-all', micLevel > exam.rules.noiseThreshold ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${media.stream ? micLevel : 6}%` }} /></span>
+                </li>
+              )}
+            </ul>
+          </div>
+
+          {/* palette */}
+          <div className="rounded-xl bg-white p-3.5 shadow-card ring-1 ring-ink-200/80">
+            <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold text-ink-900">Question navigator</h3><span className="text-xs text-ink-500">{answeredCount}/{order.length} answered</span></div>
+            <div className="mt-3 grid grid-cols-6 gap-1.5 sm:grid-cols-10 lg:grid-cols-6">
+              {order.map((id, i) => {
+                const ans = (a.answers[id]?.length ?? 0) > 0, mk = a.marked.includes(id), cur = i === idx;
+                return (
+                  <button key={id} onClick={() => go(i)} aria-label={`Question ${i + 1}${ans ? ', answered' : ''}${mk ? ', marked' : ''}`}
+                    className={cx('relative h-8 rounded-md text-[13px] font-semibold transition', ans ? 'bg-brand-600 text-white hover:bg-brand-700' : 'bg-ink-100 text-ink-600 hover:bg-ink-200', cur && 'ring-2 ring-navy-900 ring-offset-1')}>
+                    {i + 1}
+                    {mk && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-amber-400" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-ink-500">
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-brand-600" />Answered</span>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-ink-200" />Not answered</span>
+              <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" />Marked ({markedCount})</span>
+            </div>
+          </div>
+
+          {/* chat */}
+          <LearnerChat attemptId={attemptId} examId={exam.id} name={user.name} open={chatOpen} setOpen={setChatOpen} unread={unread} />
+
+          {BACKEND_MODE === 'demo' && simCam && <DemoDetector onScene={setSimFace} log={log} />}
+        </aside>
+      </div>
+
+      {/* polite warning */}
+      <AnimatePresence>
+        {warning && (
+          <motion.div initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} className="fixed left-1/2 top-20 z-50 w-[min(520px,calc(100vw-24px))] -translate-x-1/2">
+            <div className="flex items-start gap-3 rounded-xl bg-white p-4 shadow-lift ring-1 ring-amber-300">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-600"><AlertTriangle size={18} /></div>
+              <div className="flex-1"><p className="text-sm font-semibold text-ink-900">Proctoring notice</p><p className="mt-0.5 text-[13.5px] text-ink-600">{warning.text}</p></div>
+              <Button size="sm" variant="secondary" onClick={() => setWarning(null)}>OK</Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AutoDismiss value={warning} clear={() => setWarning(null)} />
+
+      {/* proctor message requiring acknowledgement */}
+      <Modal open={!!pendingAck} onClose={() => {}} title={<span className="flex items-center gap-2"><BellRing size={18} className="text-amber-500" />{pendingAck?.kind === 'warning' ? 'Warning from your proctor' : 'Message from your proctor'}</span>}
+        footer={<Button onClick={() => pendingAck && actions.ack(pendingAck.id)}>I understand</Button>}>
+        <p className="text-[15px] leading-relaxed text-ink-800">{pendingAck?.text}</p>
+        <p className="mt-3 text-xs text-ink-500">Sent by {pendingAck?.fromName} at {pendingAck && fmtShort(pendingAck.at)}. Your acknowledgement is recorded.</p>
+      </Modal>
+
+      {/* paused / offline overlays */}
+      {(a.pausedAt || !online) && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-navy-950/70 p-4 backdrop-blur-sm">
+          <div className="max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+            {a.pausedAt ? <PauseCircle className="mx-auto text-brand-600" size={36} /> : <WifiOff className="mx-auto text-red-500" size={36} />}
+            <p className="mt-3 text-lg font-semibold text-ink-900">{a.pausedAt ? 'Your timer is paused' : 'Connection lost'}</p>
+            <p className="mt-1 text-sm text-ink-500">{a.pausedAt ? 'Your proctor paused the exam to resolve a technical issue. Please wait; time is not counting down.' : 'Your answers are kept and your remaining time is saved on the server. The exam resumes when you are back online.'}</p>
+          </div>
+        </div>
+      )}
+
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="Submit your exam?"
+        footer={<><Button variant="secondary" onClick={() => setConfirm(false)}>Keep working</Button><Button variant="danger" onClick={() => { setConfirm(false); actions.submitAttempt(attemptId, 'learner'); }}>Submit final answers</Button></>}>
+        <div className="grid grid-cols-3 gap-3 text-center">
+          <Stat n={answeredCount} l="Answered" c="text-brand-700" />
+          <Stat n={order.length - answeredCount} l="Unanswered" c={order.length - answeredCount ? 'text-red-600' : 'text-ink-900'} />
+          <Stat n={markedCount} l="Marked for review" c="text-amber-600" />
+        </div>
+        <p className="mt-4">Time remaining: <b className="font-mono">{hms(remaining)}</b>. After submitting you cannot change your answers.</p>
+      </Modal>
+    </div>
+  );
+}
+
+function AutoDismiss({ value, clear }: { value: unknown; clear: () => void }) {
+  useEffect(() => { if (!value) return; const t = window.setTimeout(clear, 6000); return () => window.clearTimeout(t); }, [value, clear]);
+  return null;
+}
+
+function Stat({ n, l, c }: { n: number; l: string; c: string }) {
+  return <div className="rounded-xl bg-ink-50 p-3 ring-1 ring-ink-100"><p className={cx('text-2xl font-semibold', c)}>{n}</p><p className="text-xs text-ink-500">{l}</p></div>;
+}
+
+function StatusChip({ ok, icon, label }: { ok: boolean; icon: JSX.Element; label: string }) {
+  return (
+    <span className={cx('hidden h-8 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium md:flex', ok ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/20 text-red-300')}>
+      {icon}{label}
+    </span>
+  );
+}
+
+function MonRow({ icon, label, value, ok, warn }: { icon: JSX.Element; label: string; value: string; ok: boolean; warn?: boolean }) {
+  return (
+    <li className="flex items-center gap-2 text-ink-600">
+      <span className="text-ink-400">{icon}</span><span className="flex-1">{label}</span>
+      <span className={cx('flex items-center gap-1 text-[12px] font-medium', ok ? 'text-emerald-600' : warn ? 'text-amber-600' : 'text-red-600')}><CircleDot size={11} />{value}</span>
+    </li>
+  );
+}
+
+function CodeBlock({ lang, body }: { lang: string; body: string }) {
+  const lines = body.split('\n');
+  const hl = (l: string) => l
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/("(?:[^"\\]|\\.)*")(\s*:)?/g, (_m, s1, colon) => colon ? `<span class="text-sky-300">${s1}</span>${colon}` : `<span class="text-emerald-300">${s1}</span>`)
+    .replace(/\b(def|return|import|from|true|false|null|None)\b/g, '<span class="text-fuchsia-300">$1</span>')
+    .replace(/(#.*)$/g, '<span class="text-slate-500">$1</span>');
+  return (
+    <div className="mt-5 max-w-3xl overflow-hidden rounded-xl bg-[#0f1729] ring-1 ring-navy-700">
+      <div className="flex items-center gap-2 border-b border-white/5 px-4 py-2 text-[11.5px] text-slate-400">
+        <span className="flex gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /></span>
+        <span className="ml-2 font-mono">{lang === 'python' ? 'handler.py' : 'snippet.json'}</span><span className="ml-auto">read-only</span>
+      </div>
+      <pre className="overflow-x-auto py-3 font-mono text-[13px] leading-6 text-slate-200 scrollbar-thin scrollbar-dark select-none">
+        {lines.map((l, i) => (
+          <div key={i} className="flex px-4 hover:bg-white/[.03]"><span className="mr-4 w-6 shrink-0 select-none text-right text-slate-600">{i + 1}</span><span dangerouslySetInnerHTML={{ __html: hl(l) || ' ' }} /></div>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attemptId: string; examId: string; name: string; open: boolean; setOpen: (b: boolean) => void; unread: number }) {
+  const s = useStore();
+  const [text, setText] = useState('');
+  const list = s.messages.filter((m) => m.examId === examId && (m.attemptId === attemptId || !m.attemptId)).sort((x, y) => x.at - y.at);
+  const box = useRef<HTMLDivElement>(null);
+  // scroll the thread itself; scrollIntoView would also scroll the sidebar and hide the camera panel
+  useEffect(() => { if (open) { actions.markRead(list.filter((m) => !m.readByLearner).map((m) => m.id), 'learner'); if (box.current) box.current.scrollTop = box.current.scrollHeight; } }, [open, list.length]); // eslint-disable-line
+  const send = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    actions.sendMessage({ examId, attemptId, from: 'learner', fromName: name, kind: 'message', text: text.trim() });
+    setText('');
+  };
+  return (
+    <div className="flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80 lg:!shrink">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3.5 py-3 text-left hover:bg-ink-50">
+        <MessageSquare size={16} className="text-brand-600" /><span className="flex-1 text-[13px] font-semibold text-ink-900">Ask the proctor</span>
+        {unread > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">{unread}</span>}
+        <ChevronRight size={16} className={cx('text-ink-400 transition', open && 'rotate-90')} />
+      </button>
+      {open ? (
+          <div className="flex min-h-0 flex-1 flex-col border-t border-ink-100">
+            <div ref={box} className="max-h-60 min-h-0 flex-1 space-y-2 overflow-y-auto p-3 scrollbar-thin lg:max-h-none">
+              {list.length === 0 && <p className="py-4 text-center text-xs text-ink-500">Questions and technical problems go here. You stay in full screen.</p>}
+              {list.map((m) => (
+                <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-end' : 'justify-start')}>
+                  <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-brand-600 text-white' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-ink-100 text-ink-800')}>
+                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : 'Proctor'} · {fmtShort(m.at)}</p>}
+                    {m.text}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+      ) : <div className="flex-1" />}
+      {/* the compose box is always visible while writing the exam */}
+      <form onSubmit={send} className="flex gap-2 border-t border-ink-100 p-2">
+        <input id="learner-chat" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the proctor…" className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
+        <Button size="sm" className="h-9 w-9 px-0" aria-label="Send"><Send size={15} /></Button>
+      </form>
+      <p className="px-3 pb-2 text-[11px] text-ink-400">Private to your proctor · logged with the exam</p>
+    </div>
+  );
+}
+
+/** Demo-only: lets a presenter trigger what the face/audio detectors would report. Clearly labelled. */
+function DemoDetector({ onScene, log }: { onScene: (s: 'normal' | 'two' | 'empty' | 'away' | 'talking') => void; log: (t: EventType, d?: number, sim?: boolean) => void }) {
+  const fire = (scene: 'two' | 'empty' | 'away' | 'talking', t: EventType, d: number) => {
+    onScene(scene);
+    log(t, d, true);
+    window.setTimeout(() => onScene('normal'), 4000);
+  };
+  return (
+    <div className="rounded-xl bg-violet-50 p-3.5 ring-1 ring-violet-200">
+      <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-violet-900"><FlaskConical size={14} />Demo: simulate detector output</p>
+      <p className="mt-1 text-[11.5px] text-violet-700">The camera is unavailable here, so these buttons stand in for the face and audio detectors. Events are stored as simulated.</p>
+      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+        {([['No face', 'empty', 'no_face', 8], ['Two faces', 'two', 'multiple_faces', 3], ['Look away', 'away', 'looking_away', 9], ['Voice', 'talking', 'voice', 6]] as const).map(([l, sc, t, d]) => (
+          <button key={l} onClick={() => fire(sc, t, d)} className="rounded-md bg-white px-2 py-1.5 text-[12px] font-medium text-violet-800 ring-1 ring-violet-200 hover:bg-violet-100">{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}

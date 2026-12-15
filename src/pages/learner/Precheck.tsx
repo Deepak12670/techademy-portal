@@ -1,0 +1,220 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight, Ban, Camera, Check, CheckCircle2, Earth, Headphones, Loader2, Maximize, Mic, MonitorSmartphone, NotebookPen, ScanFace, ShieldCheck, Smartphone, TriangleAlert, Users, Wifi, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { actions, examOf, me, useStore, toast } from '../../lib/store';
+import { browserSupport, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
+import { BACKEND_MODE } from '../../lib/backend';
+import { LearnerShell } from '../../components/Shell';
+import { Button, Card, Pill, cx } from '../../components/ui';
+import { SimFeed } from '../../components/SimFeed';
+
+const STEPS = ['Consent', 'System check', 'Identity', 'Rules'];
+
+export default function Precheck({ attemptId }: { attemptId: string }) {
+  const s = useStore();
+  const a = s.attempts[attemptId];
+  const exam = examOf(a, s);
+  const u = me(s)!;
+  const [step, setStep] = useState(0);
+  const [agree, setAgree] = useState({ monitor: false, privacy: false });
+  const [simCam, setSimCam] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+
+  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, step >= 1);
+  const face = useFaceDetector(videoEl, step >= 1 && !!media.stream);
+  const sys = browserSupport();
+
+  useEffect(() => {
+    if (videoRef.current && media.stream) { videoRef.current.srcObject = media.stream; videoRef.current.play().catch(() => {}); setVideoEl(videoRef.current); }
+  }, [media.stream, step]);
+
+  const camOk = media.cam === 'on' || simCam;
+  const micOk = !exam.rules.microphone || media.mic === 'on' || simCam;
+  const checks: { label: string; icon: ReactNode; ok: boolean | null; detail: string; warn?: boolean }[] = [
+    { label: 'Camera', icon: <Camera size={18} />, ok: media.cam === 'requesting' ? null : camOk, detail: media.cam === 'on' ? 'Camera stream active' : simCam ? 'Simulated camera (demo mode)' : media.cam === 'requesting' ? 'Waiting for permission…' : media.error ?? 'Not available' },
+    { label: 'Microphone', icon: <Mic size={18} />, ok: !exam.rules.microphone ? true : media.mic === 'requesting' ? null : micOk, detail: !exam.rules.microphone ? 'Not required for this exam' : media.mic === 'on' ? 'Microphone active — sound level only, nothing recorded' : simCam ? 'Simulated (demo mode)' : 'Not available' },
+    { label: 'Browser', icon: <Earth size={18} />, ok: sys.chromium && !sys.mobile, detail: sys.mobile ? 'Mobile devices are not supported for proctored exams' : sys.chromium ? 'Chrome / Edge detected' : 'Please use Chrome or Edge on a laptop or desktop' },
+    { label: 'Full screen', icon: <Maximize size={18} />, ok: sys.fullscreen, detail: sys.fullscreen ? 'Supported' : 'Not supported by this browser' },
+    { label: 'Internet connection', icon: <Wifi size={18} />, ok: navigator.onLine, detail: navigator.onLine ? 'Online' : 'Offline' },
+    { label: 'Face detection', icon: <ScanFace size={18} />, ok: face.status === 'loading' ? null : true, warn: face.status !== 'running' && face.status !== 'loading' && !simCam, detail: face.status === 'running' ? `Model running in your browser · ${face.reading?.faces ?? 0} face(s) in view` : face.status === 'loading' ? 'Loading model…' : simCam ? 'Simulated detection (demo mode)' : 'Model could not load (network or browser). You can continue: snapshots still go to the proctor, who checks them by eye.' },
+  ];
+  const sysPass = checks.every((c) => c.ok !== false) || (BACKEND_MODE === 'demo' && simCam && !sys.mobile);
+
+  const capture = () => {
+    setCapturing(true);
+    window.setTimeout(() => {
+      const shot = media.stream ? snapshot(videoRef.current, 0.7) : undefined;
+      setPhoto(shot ?? 'sim');
+      setCapturing(false);
+    }, 900);
+  };
+
+  const confirmIdentity = () => {
+    // No face-recognition model is integrated, so the photo is stored for a proctor to compare.
+    actions.setIdentity(attemptId, 'pending', photo && photo !== 'sim' ? photo : undefined, photo === 'sim');
+    setStep(3);
+  };
+
+  const start = async () => {
+    setStarting(true);
+    try { await document.documentElement.requestFullscreen?.(); } catch { toast({ tone: 'warning', title: 'Full screen was blocked', body: 'You can enter full screen from the exam header.' }); }
+    const err = actions.startAttempt(attemptId);
+    if (err) { toast({ tone: 'danger', title: err }); setStarting(false); return; }
+    actions.navigate({ name: 'exam', attemptId });
+  };
+
+  return (
+    <LearnerShell>
+      <div className="mx-auto max-w-4xl">
+        <button onClick={() => actions.navigate({ name: 'learner-home' })} className="mb-4 inline-flex items-center gap-1 text-[13px] text-ink-500 hover:text-ink-800"><ArrowLeft size={14} />Back to exams</button>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink-900">Check-in · {exam.title}</h1>
+        <p className="mt-1 text-sm text-ink-500">{u.name} · Candidate {u.candidateId}</p>
+
+        <ol className="mt-6 flex items-center gap-2">
+          {STEPS.map((t, i) => (
+            <li key={t} className="flex flex-1 items-center gap-2">
+              <span className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-semibold transition', i < step ? 'bg-emerald-600 text-white' : i === step ? 'bg-brand-600 text-white ring-4 ring-brand-100' : 'bg-ink-200 text-ink-500')}>{i < step ? <Check size={14} /> : i + 1}</span>
+              <span className={cx('hidden text-[13px] font-medium sm:block', i === step ? 'text-ink-900' : 'text-ink-500')}>{t}</span>
+              {i < STEPS.length - 1 && <span className={cx('h-px flex-1', i < step ? 'bg-emerald-500' : 'bg-ink-200')} />}
+            </li>
+          ))}
+        </ol>
+
+        <AnimatePresence mode="wait">
+          <motion.div key={step} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2 }} className="mt-6">
+            {step === 0 && (
+              <Card className="p-6">
+                <h2 className="text-lg font-semibold text-ink-900">Proctoring and privacy notice</h2>
+                <div className="mt-4 grid gap-3 text-[14px] leading-relaxed text-ink-600 sm:grid-cols-2">
+                  {[
+                    ['What is monitored', 'Your webcam is analysed in your browser to check that one face is visible. Tab switches, full-screen exits, copy/paste and connection drops are logged with a timestamp.'],
+                    ['What leaves your device', 'Only small, compressed snapshots (at random intervals and when an event occurs) and event records. No continuous video or audio is recorded or uploaded.'],
+                    ['Microphone', 'If enabled for this exam, only the sound level is measured to detect sustained talking. Nothing is recorded or transcribed.'],
+                    ['Who sees it and for how long', 'Snapshots are visible only to proctors and administrators and are deleted automatically after 30 days.'],
+                  ].map(([h, b]) => (
+                    <div key={h} className="rounded-lg bg-ink-50 p-4 ring-1 ring-ink-100"><p className="font-semibold text-ink-800">{h}</p><p className="mt-1">{b}</p></div>
+                  ))}
+                </div>
+                <p className="mt-4 rounded-lg bg-brand-50 px-4 py-3 text-[13px] text-brand-700">Automated flags never decide an outcome. A proctor reviews the evidence and makes every decision.</p>
+                <div className="mt-5 space-y-2.5">
+                  {([['monitor', 'I agree to webcam, screen-activity and (if enabled) microphone-level monitoring during this exam.'], ['privacy', 'I have read the privacy notice and understand how snapshots are stored and deleted.']] as const).map(([k, t]) => (
+                    <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg p-2 hover:bg-ink-50">
+                      <input id={'consent-' + k} type="checkbox" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} className="mt-0.5 h-5 w-5 rounded border-ink-300 text-brand-600 focus:ring-brand-500" />
+                      <span className="text-[14px] text-ink-700">{t}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-6 flex justify-end"><Button size="lg" disabled={!agree.monitor || !agree.privacy} onClick={() => setStep(1)}>Accept and continue<ArrowRight size={16} /></Button></div>
+              </Card>
+            )}
+
+            {step === 1 && (
+              <div className="grid items-start gap-5 md:grid-cols-[1.1fr_1fr]">
+                <Card className="overflow-hidden">
+                  <div className="relative aspect-[4/3] bg-navy-950">
+                    {media.stream ? <video ref={videoRef} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="h-full w-full" /> : (
+                      <div className="grid h-full place-items-center p-6 text-center text-slate-400">
+                        {media.cam === 'requesting' ? <Loader2 className="animate-spin" /> : (
+                          <div>
+                            <Camera className="mx-auto mb-3" />
+                            <p className="text-sm text-slate-300">{media.error ?? 'Camera not available'}</p>
+                            {BACKEND_MODE === 'demo' && (
+                              <>
+                                <p className="mx-auto mt-2 max-w-xs text-xs">This preview page cannot use your camera. For the demo, continue with a simulated camera. Real detection runs when the portal is opened on its own URL.</p>
+                                <Button size="sm" variant="dark" className="mt-4" onClick={() => setSimCam(true)}>Use simulated camera</Button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {(media.stream || simCam) && <div className="absolute left-3 top-3 flex gap-1.5"><Pill tone="green">● Live preview</Pill>{simCam && <Pill tone="violet">Simulated</Pill>}</div>}
+                  </div>
+                </Card>
+                <Card className="p-5">
+                  <h2 className="font-semibold text-ink-900">System check</h2>
+                  <ul className="mt-3 divide-y divide-ink-100">
+                    {checks.map((c) => (
+                      <li key={c.label} className="flex items-start gap-3 py-2.5">
+                        <span className="mt-0.5 text-ink-400">{c.icon}</span>
+                        <div className="flex-1"><p className="text-sm font-medium text-ink-800">{c.label}</p><p className="text-xs text-ink-500">{c.detail}</p></div>
+                        {c.ok === null ? <Loader2 size={18} className="animate-spin text-ink-400" /> : c.warn ? <TriangleAlert size={18} className="text-amber-500" /> : c.ok ? <CheckCircle2 size={18} className="text-emerald-600" /> : <XCircle size={18} className="text-red-500" />}
+                      </li>
+                    ))}
+                  </ul>
+                  {sys.mobile && <p className="mt-3 flex items-center gap-2 rounded-lg bg-red-50 p-3 text-[13px] text-red-700"><MonitorSmartphone size={16} />Please switch to a laptop or desktop computer.</p>}
+                  <div className="mt-4 flex justify-between">
+                    <Button variant="ghost" onClick={() => setStep(0)}>Back</Button>
+                    <Button disabled={!sysPass} onClick={() => setStep(2)}>Continue<ArrowRight size={16} /></Button>
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            {step === 2 && (
+              <Card className="p-6">
+                <h2 className="text-lg font-semibold text-ink-900">Identity check</h2>
+                <p className="mt-1 text-sm text-ink-500">Look at the camera in good light, remove hats or sunglasses, and take your photo. A proctor compares it with your registered photo.</p>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-ink-500">Registered photo</p>
+                    <div className="relative overflow-hidden rounded-xl ring-1 ring-ink-200"><SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" label={false} /><span className="absolute left-2 top-2"><Pill tone="violet">Demo reference</Pill></span></div>
+                  </div>
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-ink-500">Your photo now</p>
+                    <div className="relative overflow-hidden rounded-xl bg-navy-950 ring-1 ring-ink-200">
+                      {photo ? (photo === 'sim' ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" /> : <img src={photo} alt="Captured" className="block aspect-[4/3] w-full scale-x-[-1] object-cover" />)
+                        : media.stream ? <video ref={videoRef} muted playsInline className="block aspect-[4/3] w-full scale-x-[-1] object-cover" /> : <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" />}
+                      {capturing && <motion.div initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.6 }} className="absolute inset-0 bg-white" />}
+                      {!photo && <div className="pointer-events-none absolute inset-[18%_28%] rounded-[50%] border-2 border-dashed border-white/70" />}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 rounded-lg bg-ink-50 p-3 text-[13px] text-ink-600 ring-1 ring-ink-100">
+                  {photo ? <span className="flex items-center gap-2"><ShieldCheck size={16} className="text-brand-600" />Photo captured. Status: <b>pending proctor verification</b>. No automatic face-match score is shown because no face-recognition model is configured.</span> : 'You can continue even if the proctor later flags a mismatch; they will contact you through the exam chat.'}
+                </div>
+                <div className="mt-5 flex flex-wrap justify-between gap-2">
+                  <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
+                  <div className="flex gap-2">
+                    {photo && <Button variant="secondary" onClick={() => setPhoto(null)}>Retake</Button>}
+                    {!photo ? <Button onClick={capture} disabled={capturing}><Camera size={16} />Take photo</Button> : <Button onClick={confirmIdentity}>Use this photo<ArrowRight size={16} /></Button>}
+                  </div>
+                </div>
+              </Card>
+            )}
+
+            {step === 3 && (
+              <Card className="p-6">
+                <h2 className="text-lg font-semibold text-ink-900">Before you start</h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {[[<Smartphone key="p" />, 'No phones', 'Keep phones and other devices out of reach.'], [<Headphones key="h" />, 'No earphones', 'Earbuds and headphones are not allowed.'], [<Users key="u" />, 'Nobody else', 'You must be alone in the room.'], [<NotebookPen key="n" />, 'No notes', 'No books, notes or other screens.']].map(([i, t, b]) => (
+                    <div key={t as string} className="rounded-xl bg-ink-50 p-4 ring-1 ring-ink-100">
+                      <div className="flex items-center gap-2 text-red-600"><Ban size={16} />{i}</div>
+                      <p className="mt-2 font-semibold text-ink-900">{t}</p><p className="mt-0.5 text-[13px] text-ink-500">{b}</p>
+                    </div>
+                  ))}
+                </div>
+                <ul className="mt-5 grid gap-2 text-[14px] text-ink-600 sm:grid-cols-2">
+                  <li>• {exam.questionIds.length} questions · {exam.durationMin} minutes · pass mark {exam.passMark}%</li>
+                  <li>• Answers save automatically as you go</li>
+                  <li>• Stay in full screen; leaving is logged</li>
+                  <li>• {exam.rules.tabSwitchLimit ? `After ${exam.rules.tabSwitchLimit} tab switches the exam submits automatically` : 'Tab switches are logged'}</li>
+                  <li>• Use “Ask the proctor” for any problem</li>
+                  <li>• If you lose connection, sign back in to resume</li>
+                </ul>
+                <div className="mt-6 flex justify-between">
+                  <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
+                  <Button size="lg" onClick={start} disabled={starting}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
+                </div>
+              </Card>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </LearnerShell>
+  );
+}
