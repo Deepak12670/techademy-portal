@@ -226,7 +226,7 @@ function Exams({ creating, setCreating }: { creating: boolean; setCreating: (b: 
               {[...s.exams].sort((a, b) => order[a.status] - order[b.status]).map((e) => (
                 <tr key={e.id} className="hover:bg-ink-50/60">
                   <td className="px-4 py-3"><div className="font-medium text-ink-900">{e.title || 'Untitled exam'}</div><div className="font-mono text-[11.5px] text-ink-500">{e.id} · {e.code}</div></td>
-                  <td className="px-3 py-3 text-ink-700">{e.batch}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-ink-700">{e.batch}</td>
                   <td className="px-3 py-3 text-ink-700">{fmtDate(e.date)}<div className="text-xs text-ink-500">{e.windowStart}–{e.windowEnd} · {e.durationMin} min</div></td>
                   <td className="px-3 py-3 text-ink-700">{e.questionIds.length}{e.shuffle && <Shuffle size={12} className="ml-1 inline text-ink-400" />}</td>
                   <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{e.rules.webcam && <Pill>Webcam</Pill>}{e.rules.microphone && <Pill>Mic</Pill>}{e.rules.fullscreen && <Pill>Fullscreen</Pill>}{e.rules.tabSwitchLimit > 0 && <Pill>{e.rules.tabSwitchLimit} tabs</Pill>}</div></td>

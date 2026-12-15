@@ -110,6 +110,16 @@ export function buildSeed(now = Date.now()): SeedState {
       rules: { ...defaultRules, microphone: false }, status: 'scheduled', proctorIds: ['u-tom'], resultsReleased: false, passMark: 72,
     },
     {
+      id: 'EX-2425', code: 'SEC-P01', title: 'Techademy Cloud Security Fundamentals (Practice)', batch: 'CC-2026-B4', date: addDays(2),
+      windowStart: '10:00', windowEnd: '12:00', durationMin: 50, questionIds: allIds.filter((_, i) => i % 3 !== 2), shuffle: true,
+      rules: { ...defaultRules, tabSwitchLimit: 2 }, status: 'scheduled', proctorIds: ['u-jordan'], resultsReleased: false, passMark: 70,
+    },
+    {
+      id: 'EX-2428', code: 'NET-M01', title: 'Techademy Cloud Networking Mock Assessment', batch: 'CC-2026-B4', date: addDays(6),
+      windowStart: '15:00', windowEnd: '18:00', durationMin: 65, questionIds: allIds.slice(4), shuffle: true,
+      rules: { ...defaultRules }, status: 'scheduled', proctorIds: ['u-mira', 'u-jordan'], resultsReleased: false, passMark: 75,
+    },
+    {
       id: 'EX-2431', code: 'SOA-M01', title: 'Techademy Cloud SysOps Mock Assessment', batch: 'CC-2026-B5', date: addDays(11),
       windowStart: '09:30', windowEnd: '12:30', durationMin: 90, questionIds: [], shuffle: true,
       rules: { ...defaultRules }, status: 'draft', proctorIds: [], resultsReleased: false, passMark: 70,
@@ -231,6 +241,8 @@ export function buildSeed(now = Date.now()): SeedState {
   }
   const audit: AuditEntry[] = [
     { id: 'a1', at: liveExamStartedAt - 20 * 60_000, actor: 'Sam Rivera', role: 'admin', action: 'exam.publish', target: 'EX-2412' },
+    { id: 'a2b', at: liveExamStartedAt - 30 * 60_000, actor: 'Sam Rivera', role: 'admin', action: 'exam.publish', target: 'EX-2425' },
+    { id: 'a2c', at: liveExamStartedAt - 28 * 60_000, actor: 'Sam Rivera', role: 'admin', action: 'exam.publish', target: 'EX-2428' },
     { id: 'a2', at: liveExamStartedAt - 18 * 60_000, actor: 'Sam Rivera', role: 'admin', action: 'proctor.assign', target: 'EX-2412', detail: 'Jordan Lee, Mira Kapoor' },
     { id: 'a3', at: liveExamStartedAt + 60_000, actor: 'Jordan Lee', role: 'proctor', action: 'announcement.send', target: 'EX-2412' },
   ];
