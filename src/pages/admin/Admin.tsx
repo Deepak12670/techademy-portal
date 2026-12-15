@@ -98,17 +98,21 @@ function CsvButtons({ name, rows }: { name: string; rows: (string | number)[][] 
     try { await navigator.clipboard.writeText(csv); toast({ tone: 'success', title: 'CSV copied', body: `${rows.length - 1} rows. Paste into a spreadsheet.` }); }
     catch { toast({ tone: 'warning', title: 'Copy was blocked by the browser' }); }
   };
-  const download = () => {
+  const download = async () => {
+    // Inside the Claude artifact viewer, files go through its downloads capability; elsewhere a normal blob link works.
+    const host = (window as unknown as { claude?: { use: (n: string) => Promise<{ save: (f: { filename: string; data: string }) => Promise<unknown> } | null> } }).claude;
     try {
+      const dl = host ? await host.use('downloads') : null;
+      if (dl) { await dl.save({ filename: name + '.csv', data: csv }); return; }
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
       const a = document.createElement('a'); a.href = url; a.download = name + '.csv'; a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch { /* */ }
+    } catch { toast({ tone: 'warning', title: 'Download was not saved', body: 'Use Copy CSV instead.' }); }
   };
   return (
     <div className="flex gap-1.5">
       <Button size="sm" variant="secondary" onClick={copy}><ClipboardCopy size={14} />Copy CSV</Button>
-      <Button size="sm" variant="secondary" onClick={download} title="Downloads may be blocked inside an embedded preview; use Copy CSV there."><Download size={14} />Export</Button>
+      <Button size="sm" variant="secondary" onClick={download}><Download size={14} />Export</Button>
     </div>
   );
 }
