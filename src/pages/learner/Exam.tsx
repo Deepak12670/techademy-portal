@@ -40,6 +40,8 @@ export default function Exam({ attemptId }: { attemptId: string }) {
 
   const [confirm, setConfirm] = useState(false);
   const [fs, setFs] = useState(!!document.fullscreenElement);
+  const beenFs = useRef(!!document.fullscreenElement); // was the exam ever in full screen
+  if (fs) beenFs.current = true;
   const [online, setOnline] = useState(navigator.onLine);
   const [warning, setWarning] = useState<{ text: string; type: EventType } | null>(null);
   const [savedAt, setSavedAt] = useState<number>(Date.now());
@@ -125,7 +127,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     const kb = (navigator as unknown as { keyboard?: { lock?: (k: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
     const lockEsc = () => { if (document.fullscreenElement) kb?.lock?.(['Escape']).catch(() => {}); };
     lockEsc();
-    const fsc = () => { const on = !!document.fullscreenElement; setFs(on); if (on) lockEsc(); if (!on && exam.rules.fullscreen) log('fullscreen_exit'); };
+    const fsc = () => { const on = !!document.fullscreenElement; setFs(on); if (on) { lockEsc(); setWarning((w) => (w?.type === 'fullscreen_exit' ? null : w)); } if (!on && exam.rules.fullscreen) log('fullscreen_exit'); };
     const off = () => { setOnline(false); actions.setConnection(attemptId, false); log('network_lost'); };
     const on = () => { setOnline(true); actions.setConnection(attemptId, true); toast({ tone: 'success', title: 'Back online', body: 'Your answers are synced.' }); };
     const block = (e: Event) => { e.preventDefault(); log('copy_paste'); };
@@ -231,7 +233,9 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   };
 
   const camLocked = exam.rules.webcam && !simCam && media.cam !== 'on';
-  const fsLocked = exam.rules.fullscreen && !fs && !embedded && !camLocked;
+  // full screen is enforced wherever the browser allows it (also inside the embedded preview)
+  const fsAllowed = !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+  const fsLocked = exam.rules.fullscreen && !fs && fsAllowed && !camLocked;
   const timerTone = liveRemaining <= 300 ? 'bg-red-600 text-white' : liveRemaining <= 600 ? 'bg-amber-400 text-navy-950' : 'bg-white/10 text-white';
   const camState = simCam ? 'sim' : media.cam;
   const scene = simCam ? simFace : 'normal';
@@ -260,10 +264,9 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         <div className="h-1 bg-white/5"><motion.div className="h-full bg-brand-500" animate={{ width: `${(answeredCount / order.length) * 100}%` }} /></div>
       </header>
 
-      {!fs && exam.rules.fullscreen && active && embedded && (
+      {!fs && exam.rules.fullscreen && active && !fsAllowed && (
         <div className="flex items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">
-          <AlertTriangle size={15} />This exam requires full screen.
-          <button onClick={toggleFs} className="font-semibold underline underline-offset-2">Return to full screen</button>
+          <AlertTriangle size={15} />This browser cannot show the exam in full screen. Please keep this window maximised.
         </div>
       )}
 
@@ -390,15 +393,15 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         <div className="fixed inset-0 z-[45] grid place-items-center bg-navy-950/85 p-4 backdrop-blur-md">
           <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl">
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-600">{camLocked ? <CameraOff size={28} /> : <Maximize size={28} />}</div>
-            <p className="mt-3 text-lg font-semibold text-ink-900">{camLocked ? 'Your camera is off' : 'Return to full screen'}</p>
+            <p className="mt-3 text-lg font-semibold text-ink-900">{camLocked ? 'Your camera is off' : beenFs.current ? 'Return to full screen' : 'Enter full screen to begin'}</p>
             <p className="mt-1 text-sm text-ink-500">
               {camLocked
                 ? media.cam === 'requesting' ? 'Waiting for camera permission…' : 'This exam requires your camera. The exam is locked until it is back on, your proctor has been notified, and your timer is still running.'
-                : 'This exam must be taken in full screen. Leaving full screen has been logged and your proctor has been notified. Your timer is still running.'}
+                : beenFs.current ? 'This exam must be taken in full screen. Leaving full screen has been logged and your proctor has been notified. Your timer is still running.' : 'This exam is taken in full screen. Your browser did not switch automatically, so press the button below. Your timer is running.'}
             </p>
             {camLocked && media.cam !== 'requesting' && <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-left text-[12.5px] text-ink-600">If your browser blocked the camera, click the camera icon in the address bar, choose <b>Allow</b>, then press the button below. Close any other app that is using the camera.</p>}
             <Button size="lg" className="mt-5 w-full" disabled={camLocked && media.cam === 'requesting'} onClick={camLocked ? () => setCamRetry((n) => n + 1) : toggleFs}>
-              {camLocked ? <><Camera size={16} />Turn camera on</> : <><Maximize size={16} />Return to full screen</>}
+              {camLocked ? <><Camera size={16} />Turn camera on</> : <><Maximize size={16} />{beenFs.current ? 'Return to full screen' : 'Enter full screen'}</>}
             </Button>
             <p className="mt-3 font-mono text-[13px] text-ink-500">Time remaining {hms(liveRemaining)}</p>
           </motion.div>
