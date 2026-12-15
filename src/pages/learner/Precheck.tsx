@@ -62,9 +62,15 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     setStep(3);
   };
 
-  const start = async () => {
+  const start = () => {
     setStarting(true);
-    try { await document.documentElement.requestFullscreen?.(); } catch { toast({ tone: 'warning', title: 'Full screen was blocked', body: 'You can enter full screen from the exam header.' }); }
+    // Full screen is asked for in the same click (browsers need that) but never waited on: a browser or an
+    // embedding page that holds the request must not hold the exam. Inside the embedded preview it is skipped.
+    if (!isEmbedded()) {
+      try {
+        Promise.resolve(document.documentElement.requestFullscreen?.()).catch(() => toast({ tone: 'warning', title: 'Full screen was blocked', body: 'You can enter full screen from the exam header.' }));
+      } catch { /* not supported */ }
+    }
     const err = actions.startAttempt(attemptId);
     if (err) { toast({ tone: 'danger', title: err }); setStarting(false); return; }
     actions.navigate({ name: 'exam', attemptId });

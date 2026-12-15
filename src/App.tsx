@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { useEffect } from 'react';
 import { actions, getState, useStore, me, type Route } from './lib/store';
 import { Toasts } from './components/ui';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import Login from './pages/Login';
 import Landing from './pages/Landing';
 import LearnerHome from './pages/learner/Home';
@@ -87,7 +88,7 @@ export default function App() {
     <>
       {/* enter-only transition: an exit animation would hold the old page while the store ticks */}
       <motion.div key={view.name + ('attemptId' in view ? view.attemptId : '') + ('tab' in view ? view.tab : '')} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="min-h-full">
-        {page}
+        <ErrorBoundary resetKey={toHash(view)}>{page}</ErrorBoundary>
       </motion.div>
       <Toasts />
     </>

@@ -44,7 +44,6 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const [warning, setWarning] = useState<{ text: string; type: EventType } | null>(null);
   const [savedAt, setSavedAt] = useState<number>(Date.now());
   const [chatOpen, setChatOpen] = useState(true);
-  const [simCam, setSimCam] = useState(false);
   const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
 
   /* -------------------------- sensors -------------------------- */
@@ -57,7 +56,13 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     if (videoRef.current && media.stream) { videoRef.current.srcObject = media.stream; videoRef.current.play().catch(() => {}); setVideoEl(videoRef.current); }
   }, [media.stream]);
   // Simulated camera only inside the embedded demo preview; on the real portal the exam locks until the camera is on.
-  useEffect(() => { if ((media.cam === 'blocked' || media.cam === 'unavailable') && BACKEND_MODE === 'demo' && embedded) setSimCam(true); }, [media.cam, embedded]);
+  // Derived in the same render (not set by an effect) so a blocked camera is never first reported as 'camera off'.
+  const simCam = BACKEND_MODE === 'demo' && embedded && (media.cam === 'blocked' || media.cam === 'unavailable');
+  // with the simulated camera, the face status follows the demo detector buttons
+  useEffect(() => {
+    if (!simCam) return;
+    actions.setDevice(attemptId, { face: simFace === 'two' ? 'multiple' : simFace === 'empty' ? 'none' : simFace === 'away' ? 'away' : 'ok' });
+  }, [simCam, simFace, attemptId]);
   const face = useFaceDetector(videoEl, !!media.stream);
 
   const active = a.status === 'in_progress' && !a.pausedAt;
