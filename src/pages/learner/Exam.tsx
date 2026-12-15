@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actions, examOf, remainingSec, useStore, userOf, toast } from '../../lib/store';
-import { chime, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
+import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { EVENT_META } from '../../lib/risk';
 import type { EventType, Question } from '../../lib/types';
@@ -47,13 +47,16 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
 
   /* -------------------------- sensors -------------------------- */
-  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, true);
+  const [camRetry, setCamRetry] = useState(0);
+  const embedded = useMemo(isEmbedded, []);
+  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, true, camRetry);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   useEffect(() => {
     if (videoRef.current && media.stream) { videoRef.current.srcObject = media.stream; videoRef.current.play().catch(() => {}); setVideoEl(videoRef.current); }
   }, [media.stream]);
-  useEffect(() => { if (media.cam === 'blocked' || media.cam === 'unavailable') { if (BACKEND_MODE === 'demo') setSimCam(true); } }, [media.cam]);
+  // Simulated camera only inside the embedded demo preview; on the real portal the exam locks until the camera is on.
+  useEffect(() => { if ((media.cam === 'blocked' || media.cam === 'unavailable') && BACKEND_MODE === 'demo' && embedded) setSimCam(true); }, [media.cam, embedded]);
   const face = useFaceDetector(videoEl, !!media.stream);
 
   const active = a.status === 'in_progress' && !a.pausedAt;
@@ -96,7 +99,10 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   }, [face.reading, attemptId, exam.rules.lookAwaySeconds, log]);
 
   // Camera / mic tracks ending
-  useEffect(() => { if (media.cam === 'ended') log('camera_off'); if (media.mic === 'ended') log('mic_off'); }, [media.cam, media.mic, log]);
+  useEffect(() => {
+    if (exam.rules.webcam && !simCam && (media.cam === 'ended' || media.cam === 'blocked' || media.cam === 'unavailable')) log('camera_off');
+    if (exam.rules.microphone && !simCam && (media.mic === 'ended' || media.mic === 'blocked')) log('mic_off');
+  }, [media.cam, media.mic, simCam, exam.rules.webcam, exam.rules.microphone, log]);
   useEffect(() => {
     actions.setDevice(attemptId, { camera: media.cam === 'on' || simCam ? 'on' : media.cam === 'blocked' ? 'blocked' : 'off', mic: !exam.rules.microphone ? 'off' : media.mic === 'on' || simCam ? 'on' : media.mic === 'blocked' ? 'blocked' : 'off' });
   }, [media.cam, media.mic, simCam, attemptId, exam.rules.microphone]);
@@ -119,7 +125,18 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     window.addEventListener('offline', off);
     window.addEventListener('online', on);
     ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.addEventListener(t, block));
+    // exam lockdown: clipboard, print, save, view-source and developer-tool shortcuts are blocked and logged
+    const keys = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+      const clip = mod && ['c', 'v', 'x', 'a'].includes(k);
+      const other = (mod && ['p', 's', 'u', 'f', 'r'].includes(k)) || k === 'f12' || k === 'f5' || (mod && e.shiftKey && ['i', 'j', 'c'].includes(k)) || k === 'printscreen';
+      if (clip || other) { e.preventDefault(); e.stopPropagation(); log('copy_paste'); }
+    };
+    const leave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('keydown', keys, true);
+    window.addEventListener('beforeunload', leave);
     return () => {
+      window.removeEventListener('keydown', keys, true); window.removeEventListener('beforeunload', leave);
       document.removeEventListener('visibilitychange', vis); window.removeEventListener('blur', blur); document.removeEventListener('fullscreenchange', fsc);
       window.removeEventListener('offline', off); window.removeEventListener('online', on); ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.removeEventListener(t, block));
     };
@@ -186,6 +203,8 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     catch { toast({ tone: 'warning', title: 'Full screen is not allowed here', body: 'Open the portal on its own URL to use full screen.' }); }
   };
 
+  const camLocked = exam.rules.webcam && !simCam && media.cam !== 'on';
+  const fsLocked = exam.rules.fullscreen && !fs && !embedded && !camLocked;
   const timerTone = liveRemaining <= 300 ? 'bg-red-600 text-white' : liveRemaining <= 600 ? 'bg-amber-400 text-navy-950' : 'bg-white/10 text-white';
   const camState = simCam ? 'sim' : media.cam;
   const scene = simCam ? simFace : 'normal';
@@ -205,7 +224,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
             <StatusChip ok={camState === 'on' || camState === 'sim'} icon={camState === 'on' || camState === 'sim' ? <Camera size={14} /> : <CameraOff size={14} />} label={camState === 'sim' ? 'Camera (sim)' : camState === 'on' ? 'Camera' : 'Camera off'} />
             {exam.rules.microphone && <StatusChip ok={media.mic === 'on' || simCam} icon={media.mic === 'on' || simCam ? <Mic size={14} /> : <MicOff size={14} />} label="Mic" />}
             <StatusChip ok={online} icon={online ? <Wifi size={14} /> : <WifiOff size={14} />} label={online ? 'Online' : 'Offline'} />
-            <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
+            <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
             <div className={cx('flex h-9 items-center gap-2 rounded-lg px-3 font-mono text-[17px] font-semibold tabular-nums transition-colors', timerTone)} aria-live="polite" title="Time remaining">
               <Clock size={16} />{hms(liveRemaining)}
             </div>
@@ -214,7 +233,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         <div className="h-1 bg-white/5"><motion.div className="h-full bg-brand-500" animate={{ width: `${(answeredCount / order.length) * 100}%` }} /></div>
       </header>
 
-      {!fs && exam.rules.fullscreen && active && (
+      {!fs && exam.rules.fullscreen && active && embedded && (
         <div className="flex items-center justify-center gap-3 bg-amber-50 px-4 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">
           <AlertTriangle size={15} />This exam requires full screen.
           <button onClick={toggleFs} className="font-semibold underline underline-offset-2">Return to full screen</button>
@@ -338,6 +357,26 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         <p className="text-[15px] leading-relaxed text-ink-800">{pendingAck?.text}</p>
         <p className="mt-3 text-xs text-ink-500">Sent by {pendingAck?.fromName} at {pendingAck && fmtShort(pendingAck.at)}. Your acknowledgement is recorded.</p>
       </Modal>
+
+      {/* exam gates: the exam cannot be used without the camera or outside full screen. The timer keeps running. */}
+      {active && online && (camLocked || fsLocked) && (
+        <div className="fixed inset-0 z-[45] grid place-items-center bg-navy-950/85 p-4 backdrop-blur-md">
+          <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-600">{camLocked ? <CameraOff size={28} /> : <Maximize size={28} />}</div>
+            <p className="mt-3 text-lg font-semibold text-ink-900">{camLocked ? 'Your camera is off' : 'Return to full screen'}</p>
+            <p className="mt-1 text-sm text-ink-500">
+              {camLocked
+                ? media.cam === 'requesting' ? 'Waiting for camera permission…' : 'This exam requires your camera. The exam is locked until it is back on, your proctor has been notified, and your timer is still running.'
+                : 'This exam must be taken in full screen. Leaving full screen has been logged and your proctor has been notified. Your timer is still running.'}
+            </p>
+            {camLocked && media.cam !== 'requesting' && <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-left text-[12.5px] text-ink-600">If your browser blocked the camera, click the camera icon in the address bar, choose <b>Allow</b>, then press the button below. Close any other app that is using the camera.</p>}
+            <Button size="lg" className="mt-5 w-full" disabled={camLocked && media.cam === 'requesting'} onClick={camLocked ? () => setCamRetry((n) => n + 1) : toggleFs}>
+              {camLocked ? <><Camera size={16} />Turn camera on</> : <><Maximize size={16} />Return to full screen</>}
+            </Button>
+            <p className="mt-3 font-mono text-[13px] text-ink-500">Time remaining {hms(liveRemaining)}</p>
+          </motion.div>
+        </div>
+      )}
 
       {/* paused / offline overlays */}
       {(a.pausedAt || !online) && (

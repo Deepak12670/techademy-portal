@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Ban, Camera, Check, CheckCircle2, Earth, Headphones, Loader2, Maximize, Mic, MonitorSmartphone, NotebookPen, ScanFace, ShieldCheck, Smartphone, TriangleAlert, Users, Wifi, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { actions, examOf, me, useStore, toast } from '../../lib/store';
-import { browserSupport, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
+import { browserSupport, isEmbedded, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { LearnerShell } from '../../components/Shell';
 import { Button, Card, Pill, cx } from '../../components/ui';
@@ -24,7 +24,10 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
 
-  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, step >= 1);
+  const [retry, setRetry] = useState(0);
+  const media = useMediaStream({ video: exam.rules.webcam, audio: exam.rules.microphone }, step >= 1, retry);
+  // The simulated camera exists only for the embedded demo preview, where browsers refuse the camera.
+  const canSimulate = BACKEND_MODE === 'demo' && isEmbedded();
   const face = useFaceDetector(videoEl, step >= 1 && !!media.stream);
   const sys = browserSupport();
 
@@ -42,7 +45,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     { label: 'Internet connection', icon: <Wifi size={18} />, ok: navigator.onLine, detail: navigator.onLine ? 'Online' : 'Offline' },
     { label: 'Face detection', icon: <ScanFace size={18} />, ok: face.status === 'loading' ? null : true, warn: face.status !== 'running' && face.status !== 'loading' && !simCam, detail: face.status === 'running' ? `Model running in your browser · ${face.reading?.faces ?? 0} face(s) in view` : face.status === 'loading' ? 'Loading model…' : simCam ? 'Simulated detection (demo mode)' : 'Model could not load (network or browser). You can continue: snapshots still go to the proctor, who checks them by eye.' },
   ];
-  const sysPass = checks.every((c) => c.ok !== false) || (BACKEND_MODE === 'demo' && simCam && !sys.mobile);
+  const sysPass = checks.every((c) => c.ok !== false) || (canSimulate && simCam && !sys.mobile);
 
   const capture = () => {
     setCapturing(true);
@@ -122,10 +125,15 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                           <div>
                             <Camera className="mx-auto mb-3" />
                             <p className="text-sm text-slate-300">{media.error ?? 'Camera not available'}</p>
-                            {BACKEND_MODE === 'demo' && (
+                            {canSimulate ? (
                               <>
-                                <p className="mx-auto mt-2 max-w-xs text-xs">This preview page cannot use your camera. For the demo, continue with a simulated camera. Real detection runs when the portal is opened on its own URL.</p>
+                                <p className="mx-auto mt-2 max-w-xs text-xs">This preview page cannot use your camera. For the demo, continue with a simulated camera. On the real portal the camera must be on to take the exam.</p>
                                 <Button size="sm" variant="dark" className="mt-4" onClick={() => setSimCam(true)}>Use simulated camera</Button>
+                              </>
+                            ) : (
+                              <>
+                                <p className="mx-auto mt-2 max-w-xs text-xs">Your camera must be on to take this exam. Click the camera icon in the address bar, choose <b>Allow</b>, then try again.</p>
+                                <Button size="sm" variant="dark" className="mt-4" onClick={() => setRetry((n) => n + 1)}><Camera size={14} />Turn camera on</Button>
                               </>
                             )}
                           </div>

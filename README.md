@@ -45,6 +45,8 @@ Setting `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `.env.example`) sw
 
 If the face model can't load (blocked CDN, sandboxed preview), the check-in shows a warning rather than blocking. Snapshots still reach the proctor. Inside an embedded preview that blocks the camera, the learner can continue with a clearly labelled **simulated camera** and a demo panel that fires detector events by hand.
 
+**Exam lockdown.** The camera must be on to start. If it stops or is blocked during the exam, the exam locks behind a "Turn camera on" screen, the proctor is notified, and the timer keeps running. Leaving full screen also locks the exam until the learner returns. Clipboard, print, save, view-source and developer-tool shortcuts are blocked and logged, and leaving the page asks for confirmation. The face cam stays on screen throughout: pinned in the sidebar on desktop, floating on smaller screens. Every proctoring event and every learner message raises a proctor notification with a sound. The simulated camera is offered only inside an embedded preview, where browsers refuse camera access.
+
 Detector events are signals, not proof. The risk score (0–100, configurable weights and thresholds in **Admin → Risk settings**) only orders the review queue. A proctor makes every decision.
 
 ## Production backend (Supabase)

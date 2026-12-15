@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 
 export type DeviceState = 'idle' | 'requesting' | 'on' | 'blocked' | 'unavailable' | 'ended';
 
-export function useMediaStream(want: { video: boolean; audio: boolean }, active: boolean) {
+/** `attempt` re-requests the devices when it changes (e.g. the learner clicks "Turn camera on"). */
+export function useMediaStream(want: { video: boolean; audio: boolean }, active: boolean, attempt = 0) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cam, setCam] = useState<DeviceState>('idle');
   const [mic, setMic] = useState<DeviceState>('idle');
@@ -21,12 +22,14 @@ export function useMediaStream(want: { video: boolean; audio: boolean }, active:
       setCam('unavailable'); setMic('unavailable'); setError('This browser or page does not allow camera access.');
       return;
     }
+    setStream(null);
     setCam(want.video ? 'requesting' : 'idle'); setMic(want.audio ? 'requesting' : 'idle');
     navigator.mediaDevices
       .getUserMedia({ video: want.video ? { width: 640, height: 480, facingMode: 'user' } : false, audio: want.audio ? { echoCancellation: true, noiseSuppression: false } : false })
       .then((ms) => {
         if (cancelled) { ms.getTracks().forEach((t) => t.stop()); return; }
         s = ms; setStream(ms);
+        setError(null);
         ms.getVideoTracks().forEach((t) => { setCam('on'); t.addEventListener('ended', () => setCam('ended')); });
         ms.getAudioTracks().forEach((t) => { setMic('on'); t.addEventListener('ended', () => setMic('ended')); });
       })
@@ -37,7 +40,7 @@ export function useMediaStream(want: { video: boolean; audio: boolean }, active:
         setError(blocked ? 'Camera / microphone permission was denied or is not allowed on this page.' : 'No camera or microphone was found.');
       });
     return () => { cancelled = true; s?.getTracks().forEach((t) => t.stop()); };
-  }, [active, want.video, want.audio]);
+  }, [active, want.video, want.audio, attempt]);
 
   return { stream, cam, mic, error };
 }
@@ -181,4 +184,9 @@ export function browserSupport() {
     media: !!navigator.mediaDevices?.getUserMedia,
     online: navigator.onLine,
   };
+}
+
+/** True inside an embedded preview (an iframe), where the camera and full screen are usually refused. */
+export function isEmbedded() {
+  try { return window.self !== window.top; } catch { return true; }
 }
