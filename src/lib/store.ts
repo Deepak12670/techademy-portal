@@ -1,4 +1,4 @@
-import { SIM_QUESTIONS } from './replies';
+import { AUTO_REPLY_MS, SIM_QUESTIONS, answerFor } from './replies';
 import { useSyncExternalStore } from 'react';
 import type {
   Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
@@ -393,6 +393,20 @@ function simTick() {
       set((st) => ({ messages: [...st.messages, { id: uid('m'), examId: a.examId, attemptId: a.id, from: 'learner', fromName: u.name, kind: 'message', text: texts[Math.floor(R() * texts.length)], at: now, readByLearner: true, readByProctor: false }] }));
     }
   }
+  // demo proctor: answers a learner message nobody has replied to, unless a signed-in proctor has opened it
+  const replies: ChatMessage[] = [];
+  const lastByAttempt = new Map<string, ChatMessage>();
+  for (const m of s.messages) if (m.attemptId) lastByAttempt.set(m.attemptId, m);
+  for (const m of lastByAttempt.values()) {
+    if (m.from !== 'learner' || m.readByProctor) continue;
+    const a = s.attempts[m.attemptId!];
+    if (!a || a.status !== 'in_progress') continue;
+    if (now - m.at < (a.live ? AUTO_REPLY_MS.live : AUTO_REPLY_MS.simulated)) continue;
+    const exam = s.exams.find((e) => e.id === a.examId);
+    const proctor = s.users.find((u) => u.id === exam?.proctorIds[0]);
+    replies.push({ id: uid('m'), examId: a.examId, attemptId: a.id, from: 'proctor', fromName: proctor?.name ?? 'Proctor', kind: 'message', text: answerFor(m.text), at: now, readByLearner: false, readByProctor: true, auto: true });
+  }
+  if (replies.length) set((st) => ({ messages: [...st.messages, ...replies] }));
   if (changed || newEvents.length) set((st) => ({ attempts: { ...st.attempts, ...pickChanged(attempts, st.attempts, s.attempts) }, events: [...st.events, ...newEvents] }));
 }
 

@@ -42,3 +42,12 @@ export function suggestReplies(learnerText?: string): { label: string; text: str
 }
 
 export const SIM_QUESTIONS = TOPICS.flatMap((t) => t.questions);
+
+/** The answer a proctor would give to this message: its topic's answer, else a holding reply. */
+export function answerFor(learnerText: string): string {
+  return TOPICS.find((t) => t.match.test(learnerText))?.answer
+    ?? 'Thanks, I’ve seen your message. Please continue your exam. If anything needs your attention, I will message you here.';
+}
+
+/** Demo: how long the simulated proctor waits before answering (a real learner gets a quick answer). */
+export const AUTO_REPLY_MS = { live: 5_000, simulated: 45_000 };

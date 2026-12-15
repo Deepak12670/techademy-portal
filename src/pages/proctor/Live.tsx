@@ -278,7 +278,7 @@ function Inbox({ examId }: { examId: string }) {
           {t.list.map((m) => (
             <div key={m.id} className={cx('flex', m.from === 'proctor' ? 'justify-end' : 'justify-start')}>
               <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'proctor' ? (m.kind === 'warning' ? 'bg-amber-100 text-amber-900' : 'bg-brand-600 text-white') : 'bg-ink-100 text-ink-800')}>
-                {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{fmtTime(m.at)}{m.needsAck && (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement')}</p>
+                {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{fmtTime(m.at)}{m.needsAck && (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement')}{m.auto ? ' · auto-reply (demo)' : ''}</p>
               </div>
             </div>
           ))}

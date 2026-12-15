@@ -131,7 +131,7 @@ export default function Monitor({ attemptId }: { attemptId: string }) {
                 {thread.map((m) => (
                   <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-start' : 'justify-end')}>
                     <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-ink-100 text-ink-800' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-100 text-amber-900' : 'bg-brand-600 text-white')}>
-                      {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{m.kind === 'announcement' ? 'Announcement · ' : ''}{fmtTime(m.at)}{m.needsAck ? (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement') : ''}</p>
+                      {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{m.kind === 'announcement' ? 'Announcement · ' : ''}{fmtTime(m.at)}{m.needsAck ? (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement') : ''}{m.auto ? ' · auto-reply (demo)' : ''}</p>
                     </div>
                   </div>
                 ))}

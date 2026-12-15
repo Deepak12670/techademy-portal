@@ -477,6 +477,10 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attem
   const [text, setText] = useState('');
   const list = s.messages.filter((m) => m.examId === examId && (m.attemptId === attemptId || !m.attemptId)).sort((x, y) => x.at - y.at);
   const box = useRef<HTMLDivElement>(null);
+  const last = [...list].reverse().find((m) => m.attemptId === attemptId);
+  // demo: the simulated proctor is about to answer (a signed-in proctor opening the message turns this off)
+  const typing = !!last && last.from === 'learner' && !last.readByProctor && s.now - last.at > 1500;
+  useEffect(() => { if (typing && box.current) box.current.scrollTop = box.current.scrollHeight; }, [typing]);
   // scroll the thread itself; scrollIntoView would also scroll the sidebar and hide the camera panel
   useEffect(() => { if (open) { actions.markRead(list.filter((m) => !m.readByLearner).map((m) => m.id), 'learner'); if (box.current) box.current.scrollTop = box.current.scrollHeight; } }, [open, list.length]); // eslint-disable-line
   const send = (e: React.FormEvent) => {
@@ -499,11 +503,19 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attem
               {list.map((m) => (
                 <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-end' : 'justify-start')}>
                   <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-brand-600 text-white' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-ink-100 text-ink-800')}>
-                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : 'Proctor'} · {fmtShort(m.at)}</p>}
+                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : m.fromName || 'Proctor'} · {fmtShort(m.at)}{m.auto && <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-700" title="Demo: sent by the simulated proctor">auto-reply</span>}</p>}
                     {m.text}
                   </div>
                 </div>
               ))}
+              {typing && (
+                <div className="flex justify-start" aria-live="polite">
+                  <div className="flex items-center gap-1.5 rounded-xl bg-ink-100 px-3 py-2 text-[12px] text-ink-600">
+                    Proctor is typing
+                    <span className="flex gap-0.5">{[0, 1, 2].map((i) => <span key={i} className="h-1 w-1 animate-bounce rounded-full bg-ink-500" style={{ animationDelay: `${i * 150}ms` }} />)}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
       ) : <div className="flex-1" />}

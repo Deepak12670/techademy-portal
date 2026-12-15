@@ -140,6 +140,7 @@ export interface ChatMessage {
   readByProctor: boolean;
   needsAck?: boolean;
   acked?: boolean;
+  auto?: boolean; // demo only: sent by the simulated proctor, labelled as an auto-reply
 }
 
 export interface AuditEntry {
