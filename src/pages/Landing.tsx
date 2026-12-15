@@ -1,15 +1,16 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Eye, GraduationCap, ScanFace, ShieldCheck, Users } from 'lucide-react';
 import { actions } from '../lib/store';
-import { AnimatedMark, BrandLogo, ORANGE } from '../components/Brand';
+import { AnimatedMark, BrandLogo, ORANGE, RING_DONE, Wordmark } from '../components/Brand';
 import { BACKEND_MODE } from '../lib/backend';
 
-// Label positions as % of the mark's box (VB in Brand.tsx), and when each ring forms.
-const RINGS = [
-  { label: 'Learn', x: 34.5, y: 66, at: 1.3 },
-  { label: 'Assess', x: 59.9, y: 99, at: 2.55 },
-  { label: 'Certify', x: 84.5, y: -9, at: 3.9 },
-];
+// Caption under/over each ring, as % of the mark's box (VB in Brand.tsx); each appears as its ring closes.
+const RING_LABELS = [
+  { label: 'Learn', x: 15.4, y: 82 },
+  { label: 'Practise', x: 31.5, y: 23.5 },
+  { label: 'Assess', x: 56, y: 100 },
+  { label: 'Certify', x: 80.4, y: -3 },
+].map((l, i) => ({ ...l, at: RING_DONE[i] + 0.2 }));
 
 const FEATURES = [
   { icon: <GraduationCap size={20} />, title: 'Distraction-free exams', body: 'Timed papers with a question palette, mark-for-review and auto-save. The face cam stays on screen and the keyboard stays locked.' },
@@ -23,9 +24,11 @@ export default function Landing() {
   const go = () => actions.navigate({ name: 'login' });
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#050608] text-white">
+    <div className="relative min-h-screen overflow-hidden bg-[#07051a] text-white">
       {/* atmosphere: dotted field + warm glow where the rings form */}
       <div className="pointer-events-none absolute inset-0 opacity-[0.35] [background-image:radial-gradient(rgba(255,255,255,.14)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_50%_35%,black,transparent_70%)]" />
+      {/* the logo's violet haze, bottom right */}
+      <div className="pointer-events-none absolute -bottom-40 -right-40 h-[720px] w-[720px] rounded-full blur-3xl" style={{ background: 'radial-gradient(circle, #3b168a55, transparent 65%)' }} />
       <div className="pointer-events-none absolute left-1/2 top-[300px] h-[680px] w-[680px] -translate-x-1/2 -translate-y-1/2">
         <motion.div className="h-full w-full rounded-full blur-3xl" style={{ background: `radial-gradient(circle, ${ORANGE}38, transparent 62%)` }}
           initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: [0, 0.6, 1], scale: [0.5, 0.85, 1] }} transition={{ duration: reduce ? 0 : 4.2, ease: 'easeOut' }} />
@@ -47,8 +50,8 @@ export default function Landing() {
         <section className="mx-auto flex max-w-6xl flex-col items-center px-5 pb-16 pt-6 text-center sm:pt-10">
           <div className="relative mt-6 w-[min(540px,82vw)]">
             <AnimatedMark width={540} />
-            {RINGS.map((r) => (
-              <motion.span key={r.label} className="absolute -translate-x-1/2 text-[11px] font-medium tracking-[0.2em] text-[#ffb27a] sm:text-[13px]"
+            {RING_LABELS.map((r) => (
+              <motion.span key={r.label} className="absolute -translate-x-1/2 text-[11px] font-medium tracking-[0.2em] text-[#ff9f5c] sm:text-[13px]"
                 style={{ left: `${r.x}%`, top: `${r.y}%` }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduce ? 0 : r.at + 0.2, duration: 0.5 }}>
                 {r.label.toUpperCase()}
@@ -56,9 +59,9 @@ export default function Landing() {
             ))}
           </div>
 
-          <motion.h1 className="mt-14 text-[44px] font-bold leading-[1.02] tracking-tight sm:text-[68px]"
+          <motion.h1 className="mt-16 text-[44px] leading-[1.02] sm:text-[72px]"
             initial={{ opacity: 0, y: 14, filter: 'blur(8px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ delay: after, duration: 0.8 }}>
-            Techademy
+            <Wordmark />
           </motion.h1>
           <motion.p className="mt-4 max-w-xl text-[17px] leading-relaxed text-slate-400"
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: after + 0.3, duration: 0.7 }}>
@@ -66,7 +69,7 @@ export default function Landing() {
           </motion.p>
           <motion.div className="mt-8 flex flex-wrap justify-center gap-3"
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: after + 0.55, duration: 0.6 }}>
-            <button onClick={go} className="group inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[15px] font-semibold text-[#1a0d03] shadow-[0_0_40px_-8px_rgba(236,130,58,.7)] transition hover:brightness-110" style={{ background: ORANGE }}>
+            <button onClick={go} className="group inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[15px] font-semibold text-[#1a0d03] shadow-[0_0_40px_-8px_rgba(245,118,26,.75)] transition hover:brightness-110" style={{ background: ORANGE }}>
               Sign in <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
             </button>
             <button onClick={go} className="inline-flex h-12 items-center rounded-xl px-6 text-[15px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/5">Try the demo exam</button>
@@ -88,8 +91,8 @@ export default function Landing() {
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {FEATURES.map((f, i) => (
               <motion.div key={f.title} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ delay: i * 0.12, duration: 0.5 }}
-                className="rounded-2xl bg-white/[0.03] p-6 ring-1 ring-white/10 transition hover:bg-white/[0.05] hover:ring-[#ec823a]/40">
-                <div className="grid h-10 w-10 place-items-center rounded-xl text-[#ffb27a] ring-1 ring-[#ec823a]/40" style={{ background: `${ORANGE}1a` }}>{f.icon}</div>
+                className="rounded-2xl bg-white/[0.03] p-6 ring-1 ring-white/10 transition hover:bg-white/[0.05] hover:ring-[#f5761a]/40">
+                <div className="grid h-10 w-10 place-items-center rounded-xl text-[#ff9f5c] ring-1 ring-[#f5761a]/40" style={{ background: `${ORANGE}1a` }}>{f.icon}</div>
                 <h3 className="mt-4 text-[17px] font-semibold">{f.title}</h3>
                 <p className="mt-2 text-[14.5px] leading-relaxed text-slate-400">{f.body}</p>
               </motion.div>
