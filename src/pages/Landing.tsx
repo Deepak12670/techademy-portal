@@ -20,7 +20,7 @@ const FEATURES = [
 
 export default function Landing() {
   const reduce = useReducedMotion();
-  const after = reduce ? 0 : 4.4;
+  const after = reduce ? 0 : RING_DONE[2] + 0.4;
   const go = () => actions.navigate({ name: 'login' });
 
   return (
@@ -30,8 +30,8 @@ export default function Landing() {
       {/* the logo's violet haze, bottom right */}
       <div className="pointer-events-none absolute -bottom-40 -right-40 h-[720px] w-[720px] rounded-full blur-3xl" style={{ background: 'radial-gradient(circle, #3b168a55, transparent 65%)' }} />
       <div className="pointer-events-none absolute left-1/2 top-[300px] h-[680px] w-[680px] -translate-x-1/2 -translate-y-1/2">
-        <motion.div className="h-full w-full rounded-full blur-3xl" style={{ background: `radial-gradient(circle, ${ORANGE}38, transparent 62%)` }}
-          initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: [0, 0.6, 1], scale: [0.5, 0.85, 1] }} transition={{ duration: reduce ? 0 : 4.2, ease: 'easeOut' }} />
+        <motion.div className="h-full w-full rounded-full blur-3xl" style={{ background: `radial-gradient(circle, ${ORANGE}5c, #ff7a1222 40%, transparent 64%)` }}
+          initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: [0, 0.35, 0.7, 1], scale: [0.5, 0.7, 0.85, 1] }} transition={{ duration: reduce ? 0 : RING_DONE[3], ease: 'easeOut' }} />
       </div>
 
       {BACKEND_MODE === 'demo' && <div className="relative z-10 bg-white/[0.04] px-4 py-1.5 text-center text-[12px] text-slate-400">Demo mode · sample data in this browser</div>}
@@ -51,8 +51,8 @@ export default function Landing() {
           <div className="relative mt-6 w-[min(540px,82vw)]">
             <AnimatedMark width={540} />
             {RING_LABELS.map((r) => (
-              <motion.span key={r.label} className="absolute -translate-x-1/2 text-[11px] font-medium tracking-[0.2em] text-[#ff9f5c] sm:text-[13px]"
-                style={{ left: `${r.x}%`, top: `${r.y}%` }}
+              <motion.span key={r.label} className="absolute -translate-x-1/2 rounded-full bg-[#07051a]/80 px-2 py-0.5 text-[11px] font-semibold tracking-[0.2em] text-[#ffd59a] ring-1 ring-[#ff9a3d]/30 backdrop-blur-sm sm:text-[13px]"
+                style={{ left: `${r.x}%`, top: `${r.y}%`, textShadow: '0 0 10px rgba(255,140,40,.6)' }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduce ? 0 : r.at + 0.2, duration: 0.5 }}>
                 {r.label.toUpperCase()}
               </motion.span>
@@ -112,7 +112,7 @@ export default function Landing() {
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-white/10 py-6 text-center text-[12.5px] text-slate-500">© {new Date().getFullYear()} Techademy · Assessments & Proctoring</footer>
+      <footer className="relative z-10 border-t border-white/10 py-6 text-center text-[12.5px] text-slate-400">© {new Date().getFullYear()} Techademy · Assessments & Proctoring</footer>
     </div>
   );
 }
