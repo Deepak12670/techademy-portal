@@ -212,6 +212,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                   <li>• Stay in full screen; leaving is logged</li>
                   <li>• {exam.rules.tabSwitchLimit ? `After ${exam.rules.tabSwitchLimit} tab switches the exam submits automatically` : 'Tab switches are logged'}</li>
                   <li>• Use “Ask the proctor” for any problem</li>
+                  <li>• The keyboard is off: use the mouse to answer, Enter for next question</li>
                   <li>• If you lose connection, sign back in to resume</li>
                 </ul>
                 <div className="mt-6 flex justify-between">

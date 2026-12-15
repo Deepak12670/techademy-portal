@@ -235,10 +235,10 @@ function AlertList({ alerts, s }: { alerts: ProctorEvent[]; s: State }) {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5"><p className="truncate text-[13px] font-semibold text-ink-900">{EVENT_META[e.type].label}</p><SeverityBadge s={e.severity} /></div>
                         <p className="truncate text-[12px] text-ink-600">{u.name} · <span className="font-mono">{u.candidateId}</span></p>
-                        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-ink-400">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap text-[11.5px] text-ink-400">
                           <span>{fmtTime(e.at)}</span>{e.durationSec > 0 && <span>· {e.durationSec}s</span>}{e.simulated && <SimTag />}
                           <span className="ml-auto flex gap-2">
-                            <button onClick={() => actions.navigate({ name: a.status === 'in_progress' || a.status === 'disconnected' ? 'proctor-monitor' : 'proctor-review', attemptId: a.id })} className="font-medium text-brand-600 hover:underline">View details</button>
+                            <button onClick={() => actions.navigate({ name: a.status === 'in_progress' || a.status === 'disconnected' ? 'proctor-monitor' : 'proctor-review', attemptId: a.id })} className="font-medium text-brand-600 hover:underline">View</button>
                             <button onClick={() => actions.reviewEvent(e.id)} className="font-medium text-ink-500 hover:text-ink-800">Mark reviewed</button>
                           </span>
                         </div>

@@ -64,6 +64,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   activeRef.current = active;
 
   const lastWarn = useRef<Record<string, number>>({});
+  const nextRef = useRef<() => void>(() => {});
   const log = useCallback((type: EventType, dur = 0, simulated = false) => {
     if (!activeRef.current) return;
     const shot = snapshot(videoRef.current);
@@ -115,7 +116,10 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     let blurTimer: number | undefined;
     const vis = () => { if (document.visibilityState === 'hidden') { window.clearTimeout(blurTimer); log('tab_switch'); } };
     const blur = () => { blurTimer = window.setTimeout(() => { if (document.visibilityState === 'visible' && !document.hasFocus()) log('tab_switch'); }, 600); };
-    const fsc = () => { const on = !!document.fullscreenElement; setFs(on); if (!on && exam.rules.fullscreen) log('fullscreen_exit'); };
+    const kb = (navigator as unknown as { keyboard?: { lock?: (k: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
+    const lockEsc = () => { if (document.fullscreenElement) kb?.lock?.(['Escape']).catch(() => {}); };
+    lockEsc();
+    const fsc = () => { const on = !!document.fullscreenElement; setFs(on); if (on) lockEsc(); if (!on && exam.rules.fullscreen) log('fullscreen_exit'); };
     const off = () => { setOnline(false); actions.setConnection(attemptId, false); log('network_lost'); };
     const on = () => { setOnline(true); actions.setConnection(attemptId, true); toast({ tone: 'success', title: 'Back online', body: 'Your answers are synced.' }); };
     const block = (e: Event) => { e.preventDefault(); log('copy_paste'); };
@@ -125,18 +129,34 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     window.addEventListener('offline', off);
     window.addEventListener('online', on);
     ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.addEventListener(t, block));
-    // exam lockdown: clipboard, print, save, view-source and developer-tool shortcuts are blocked and logged
+    // Exam keyboard lockdown: the mouse answers questions. Only Enter works, except inside the
+    // "Ask the proctor" box, where typing is allowed. Shortcuts for clipboard, print, save,
+    // view-source and developer tools stay blocked everywhere and are logged.
+    let keyNoticeAt = 0;
     const keys = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
       const clip = mod && ['c', 'v', 'x', 'a'].includes(k);
       const other = (mod && ['p', 's', 'u', 'f', 'r'].includes(k)) || k === 'f12' || k === 'f5' || (mod && e.shiftKey && ['i', 'j', 'c'].includes(k)) || k === 'printscreen';
-      if (clip || other) { e.preventDefault(); e.stopPropagation(); log('copy_paste'); }
+      if (clip || other) { e.preventDefault(); e.stopPropagation(); log('copy_paste'); return; }
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('[data-chat-compose]')) return; // typing a message to the proctor
+      if (k === 'enter') {
+        if (t?.closest?.('button, [role=dialog]')) return; // Enter presses the focused button
+        e.preventDefault();
+        if (activeRef.current) nextRef.current();
+        return;
+      }
+      e.preventDefault(); e.stopPropagation();
+      if (Date.now() - keyNoticeAt > 4000 && !['shift', 'control', 'alt', 'meta'].includes(k)) {
+        keyNoticeAt = Date.now();
+        toast({ tone: 'info', title: 'Keyboard is disabled during the exam', body: 'Use the mouse to choose answers. Enter moves to the next question. You can type in “Ask the proctor”.' });
+      }
     };
     const leave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('keydown', keys, true);
     window.addEventListener('beforeunload', leave);
     return () => {
-      window.removeEventListener('keydown', keys, true); window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('keydown', keys, true); window.removeEventListener('beforeunload', leave); kb?.unlock?.();
       document.removeEventListener('visibilitychange', vis); window.removeEventListener('blur', blur); document.removeEventListener('fullscreenchange', fsc);
       window.removeEventListener('offline', off); window.removeEventListener('online', on); ['copy', 'cut', 'paste', 'contextmenu'].forEach((t) => document.removeEventListener(t, block));
     };
@@ -195,6 +215,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     setSavedAt(Date.now());
   };
   const go = (i: number) => actions.setIndex(attemptId, Math.max(0, Math.min(order.length - 1, i)));
+  nextRef.current = () => (idx < order.length - 1 ? go(idx + 1) : setConfirm(true));
   const answeredCount = order.filter((id) => (a.answers[id]?.length ?? 0) > 0).length;
   const markedCount = a.marked.length;
 
@@ -486,7 +507,7 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attem
           </div>
       ) : <div className="flex-1" />}
       {/* the compose box is always visible while writing the exam */}
-      <form onSubmit={send} className="flex gap-2 border-t border-ink-100 p-2">
+      <form onSubmit={send} data-chat-compose className="flex gap-2 border-t border-ink-100 p-2">
         <input id="learner-chat" value={text} onChange={(e) => setText(e.target.value)} placeholder="Message the proctor…" className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
         <Button size="sm" className="h-9 w-9 px-0" aria-label="Send"><Send size={15} /></Button>
       </form>
