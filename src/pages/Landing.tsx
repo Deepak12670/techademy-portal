@@ -4,14 +4,6 @@ import { actions } from '../lib/store';
 import { AnimatedMark, BrandLogo, ORANGE, RING_DONE, Wordmark } from '../components/Brand';
 import { BACKEND_MODE } from '../lib/backend';
 
-// Caption under/over each ring, as % of the mark's box (VB in Brand.tsx); each appears as its ring closes.
-const RING_LABELS = [
-  { label: 'Learn', x: 15.4, y: 82 },
-  { label: 'Practise', x: 31.5, y: 23.5 },
-  { label: 'Assess', x: 56, y: 100 },
-  { label: 'Certify', x: 80.4, y: -3 },
-].map((l, i) => ({ ...l, at: RING_DONE[i] + 0.2 }));
-
 const FEATURES = [
   { icon: <GraduationCap size={20} />, title: 'Distraction-free exams', body: 'Timed papers with a question palette, mark-for-review and auto-save. The face cam stays on screen and the keyboard stays locked.' },
   { icon: <Eye size={20} />, title: 'One room, fifty candidates', body: 'A live grid of near-live snapshots, risk levels and instant alerts, with messages and announcements built in.' },
@@ -50,13 +42,6 @@ export default function Landing() {
         <section className="mx-auto flex max-w-6xl flex-col items-center px-5 pb-16 pt-6 text-center sm:pt-10">
           <div className="relative mt-6 w-[min(540px,82vw)]">
             <AnimatedMark width={540} />
-            {RING_LABELS.map((r) => (
-              <motion.span key={r.label} className="absolute -translate-x-1/2 rounded-full bg-[#07051a]/80 px-2 py-0.5 text-[11px] font-semibold tracking-[0.2em] text-[#ffd59a] ring-1 ring-[#ff5fae]/40 backdrop-blur-sm sm:text-[13px]"
-                style={{ left: `${r.x}%`, top: `${r.y}%`, textShadow: '0 0 10px rgba(255,140,40,.6)' }}
-                initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduce ? 0 : r.at + 0.2, duration: 0.5 }}>
-                {r.label.toUpperCase()}
-              </motion.span>
-            ))}
           </div>
 
           <motion.h1 className="mt-16 text-[44px] leading-[1.02] sm:text-[72px]"
