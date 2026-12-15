@@ -269,6 +269,13 @@ export const actions = {
   sendMessage(m: Omit<ChatMessage, 'id' | 'at' | 'readByLearner' | 'readByProctor'>) {
     const msg: ChatMessage = { ...m, id: uid('m'), at: Date.now(), readByLearner: m.from === 'learner', readByProctor: m.from !== 'learner' };
     set((s) => ({ messages: [...s.messages, msg], audit: m.from === 'learner' ? s.audit : [...s.audit, audit(m.kind === 'announcement' ? 'announcement.send' : m.kind === 'warning' ? 'warning.send' : 'message.send', m.attemptId ?? m.examId, m.text)] }));
+    return msg.id;
+  },
+  /** Demo: an automatic proctor reply to one learner message. */
+  autoReply({ to, fromName, text, ai }: { to: ChatMessage; fromName: string; text: string; ai: boolean }) {
+    if (state.messages.some((x) => x.inReplyTo === to.id)) return;
+    const msg: ChatMessage = { id: uid('m'), examId: to.examId, attemptId: to.attemptId, from: 'proctor', fromName, kind: 'message', text, at: Date.now(), readByLearner: false, readByProctor: true, auto: true, ai, inReplyTo: to.id };
+    set((s) => ({ messages: [...s.messages, msg] }));
   },
   markRead(ids: string[], who: 'learner' | 'proctor') {
     const key = who === 'learner' ? 'readByLearner' : 'readByProctor';
@@ -393,18 +400,21 @@ function simTick() {
       set((st) => ({ messages: [...st.messages, { id: uid('m'), examId: a.examId, attemptId: a.id, from: 'learner', fromName: u.name, kind: 'message', text: texts[Math.floor(R() * texts.length)], at: now, readByLearner: true, readByProctor: false }] }));
     }
   }
-  // demo proctor: answers a learner message nobody has replied to, unless a signed-in proctor has opened it
+  // demo proctor: answers EVERY learner message nobody has replied to, unless a signed-in proctor has opened it.
+  // (A real learner's own tab answers within seconds, with Claude where available; this is the fallback.)
   const replies: ChatMessage[] = [];
-  const lastByAttempt = new Map<string, ChatMessage>();
-  for (const m of s.messages) if (m.attemptId) lastByAttempt.set(m.attemptId, m);
-  for (const m of lastByAttempt.values()) {
-    if (m.from !== 'learner' || m.readByProctor) continue;
-    const a = s.attempts[m.attemptId!];
+  const autoAnswered = new Set(s.messages.filter((m) => m.inReplyTo).map((m) => m.inReplyTo));
+  const humanReplyAt = new Map<string, number>(); // latest reply typed by a person, per attempt
+  for (const m of s.messages) if (m.attemptId && m.from === 'proctor' && !m.auto && m.kind !== 'announcement') humanReplyAt.set(m.attemptId, Math.max(humanReplyAt.get(m.attemptId) ?? 0, m.at));
+  for (const m of s.messages) {
+    if (m.from !== 'learner' || !m.attemptId || m.readByProctor || autoAnswered.has(m.id)) continue;
+    if ((humanReplyAt.get(m.attemptId) ?? 0) > m.at) continue;
+    const a = s.attempts[m.attemptId];
     if (!a || a.status !== 'in_progress') continue;
     if (now - m.at < (a.live ? AUTO_REPLY_MS.live : AUTO_REPLY_MS.simulated)) continue;
     const exam = s.exams.find((e) => e.id === a.examId);
     const proctor = s.users.find((u) => u.id === exam?.proctorIds[0]);
-    replies.push({ id: uid('m'), examId: a.examId, attemptId: a.id, from: 'proctor', fromName: proctor?.name ?? 'Proctor', kind: 'message', text: answerFor(m.text), at: now, readByLearner: false, readByProctor: true, auto: true });
+    replies.push({ id: uid('m'), examId: a.examId, attemptId: a.id, from: 'proctor', fromName: proctor?.name ?? 'Proctor', kind: 'message', text: answerFor(m.text), at: now + replies.length, readByLearner: false, readByProctor: true, auto: true, inReplyTo: m.id });
   }
   if (replies.length) set((st) => ({ messages: [...st.messages, ...replies] }));
   if (changed || newEvents.length) set((st) => ({ attempts: { ...st.attempts, ...pickChanged(attempts, st.attempts, s.attempts) }, events: [...st.events, ...newEvents] }));

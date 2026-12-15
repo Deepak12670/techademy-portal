@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actions, examOf, remainingSec, useStore, userOf, toast } from '../../lib/store';
+import { answerLearnerMessage } from '../../lib/aiProctor';
 import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { EVENT_META } from '../../lib/risk';
@@ -361,7 +362,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           </div>
 
           {/* chat */}
-          <LearnerChat attemptId={attemptId} examId={exam.id} name={user.name} open={chatOpen} setOpen={setChatOpen} unread={unread} />
+          <LearnerChat attemptId={attemptId} examId={exam.id} name={user.name} open={chatOpen} setOpen={setChatOpen} unread={unread} context={() => ({ question: `question ${idx + 1} of ${order.length}`, remaining: hms(liveRemaining) })} />
 
           {BACKEND_MODE === 'demo' && simCam && <DemoDetector onScene={setSimFace} log={log} />}
         </aside>
@@ -480,22 +481,24 @@ function CodeBlock({ lang, body }: { lang: string; body: string }) {
   );
 }
 
-function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attemptId: string; examId: string; name: string; open: boolean; setOpen: (b: boolean) => void; unread: number }) {
+function LearnerChat({ attemptId, examId, name, open, setOpen, unread, context }: { attemptId: string; examId: string; name: string; open: boolean; setOpen: (b: boolean) => void; unread: number; context: () => { question?: string; remaining?: string } }) {
   const s = useStore();
   const [text, setText] = useState('');
   const list = s.messages.filter((m) => m.examId === examId && (m.attemptId === attemptId || !m.attemptId)).sort((x, y) => x.at - y.at);
   const box = useRef<HTMLDivElement>(null);
-  const last = [...list].reverse().find((m) => m.attemptId === attemptId);
-  // demo: the simulated proctor is about to answer (a signed-in proctor opening the message turns this off)
-  const typing = !!last && last.from === 'learner' && !last.readByProctor && s.now - last.at > 1500;
+  // demo: the proctor is about to answer a message (a signed-in proctor opening it turns this off)
+  const answered = new Set(list.map((m) => m.inReplyTo).filter(Boolean));
+  const lastHuman = Math.max(0, ...list.filter((m) => m.from === 'proctor' && !m.auto && m.attemptId === attemptId).map((m) => m.at));
+  const typing = list.some((m) => m.from === 'learner' && m.attemptId === attemptId && !m.readByProctor && !answered.has(m.id) && m.at > lastHuman && s.now - m.at > 1200 && s.now - m.at < 60_000);
   useEffect(() => { if (typing && box.current) box.current.scrollTop = box.current.scrollHeight; }, [typing]);
   // scroll the thread itself; scrollIntoView would also scroll the sidebar and hide the camera panel
   useEffect(() => { if (open) { actions.markRead(list.filter((m) => !m.readByLearner).map((m) => m.id), 'learner'); if (box.current) box.current.scrollTop = box.current.scrollHeight; } }, [open, list.length]); // eslint-disable-line
   const send = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    actions.sendMessage({ examId, attemptId, from: 'learner', fromName: name, kind: 'message', text: text.trim() });
+    const id = actions.sendMessage({ examId, attemptId, from: 'learner', fromName: name, kind: 'message', text: text.trim() });
     setText('');
+    if (BACKEND_MODE === 'demo') void answerLearnerMessage(id, context()); // demo proctor (AI where available)
   };
   return (
     <div className="flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80 lg:!shrink">
@@ -511,7 +514,7 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread }: { attem
               {list.map((m) => (
                 <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-end' : 'justify-start')}>
                   <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-brand-600 text-white' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-ink-100 text-ink-800')}>
-                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : m.fromName || 'Proctor'} · {fmtShort(m.at)}{m.auto && <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-700" title="Demo: sent by the simulated proctor">auto-reply</span>}</p>}
+                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : m.fromName || 'Proctor'} · {fmtShort(m.at)}{m.auto && <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-700" title={m.ai ? 'Demo: written by Claude under proctoring rules' : 'Demo: standard answer sent automatically'}>{m.ai ? 'AI auto-reply' : 'auto-reply'}</span>}</p>}
                     {m.text}
                   </div>
                 </div>

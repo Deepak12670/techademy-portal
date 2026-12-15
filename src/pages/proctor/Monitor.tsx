@@ -131,13 +131,13 @@ export default function Monitor({ attemptId }: { attemptId: string }) {
                 {thread.map((m) => (
                   <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-start' : 'justify-end')}>
                     <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-ink-100 text-ink-800' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-100 text-amber-900' : 'bg-brand-600 text-white')}>
-                      {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{m.kind === 'announcement' ? 'Announcement · ' : ''}{fmtTime(m.at)}{m.needsAck ? (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement') : ''}{m.auto ? ' · auto-reply (demo)' : ''}</p>
+                      {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{m.kind === 'announcement' ? 'Announcement · ' : ''}{fmtTime(m.at)}{m.needsAck ? (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement') : ''}{m.auto ? (m.ai ? ' · AI auto-reply (demo)' : ' · auto-reply (demo)') : ''}</p>
                     </div>
                   </div>
                 ))}
                 <div ref={chatEnd} />
               </div>
-              <QuickReplies disabled={done} learnerText={[...thread].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setChat(x); document.getElementById('monitor-chat')?.focus(); }} />
+              <QuickReplies attemptId={a.id} disabled={done} learnerText={[...thread].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setChat(x); document.getElementById('monitor-chat')?.focus(); }} />
               <form onSubmit={(e) => { e.preventDefault(); if (!chat.trim()) return; actions.sendMessage({ examId: exam.id, attemptId: a.id, from: 'proctor', fromName: user.name, kind: 'message', text: chat.trim() }); setChat(''); }} className="flex gap-2 p-2 pt-1">
                 <input id="monitor-chat" value={chat} onChange={(e) => setChat(e.target.value)} placeholder={done ? 'Attempt closed' : 'Message candidate…'} disabled={done} className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
                 <Button size="sm" className="h-9" disabled={done} aria-label="Send"><Send size={14} /></Button>

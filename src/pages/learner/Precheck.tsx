@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { actions, examOf, me, useStore, toast } from '../../lib/store';
 import { browserSupport, isEmbedded, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
+import { aiAvailable, enableLearnerAi } from '../../lib/aiProctor';
 import { LearnerShell } from '../../components/Shell';
 import { Button, Card, Pill, cx } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
@@ -17,6 +18,18 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
   const u = me(s)!;
   const [step, setStep] = useState(0);
   const [agree, setAgree] = useState({ monitor: false, privacy: false });
+  // demo: optional AI proctor assistant for the chat, offered only where Claude can be asked from this view
+  const [aiOffer, setAiOffer] = useState(false);
+  const [aiWanted, setAiWanted] = useState(true);
+  const [aiState, setAiState] = useState<'off' | 'asking' | 'on' | 'unavailable'>('off');
+  useEffect(() => { let on = true; if (BACKEND_MODE === 'demo') void aiAvailable().then((v) => on && setAiOffer(v)); return () => { on = false; }; }, []);
+  const acceptConsent = () => {
+    if (aiOffer && aiWanted && aiState === 'off') {
+      setAiState('asking');
+      void enableLearnerAi().then((ok) => setAiState(ok ? 'on' : 'unavailable'));
+    }
+    setStep(1);
+  };
   const [simCam, setSimCam] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -114,8 +127,14 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                       <span className="text-[14px] text-ink-700">{t}</span>
                     </label>
                   ))}
+                  {aiOffer && (
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-violet-50 p-2 ring-1 ring-violet-200 hover:bg-violet-100/60">
+                      <input id="consent-ai" type="checkbox" checked={aiWanted} onChange={(e) => setAiWanted(e.target.checked)} className="mt-0.5 h-5 w-5 rounded border-violet-300 text-violet-600 focus:ring-violet-500" />
+                      <span className="text-[14px] text-ink-700"><b className="font-semibold text-violet-800">Optional (demo):</b> let the AI proctor assistant answer my chat questions during the exam. Your messages go to Claude on your account. You may be asked to allow this now; without it, standard answers are sent.</span>
+                    </label>
+                  )}
                 </div>
-                <div className="mt-6 flex justify-end"><Button size="lg" disabled={!agree.monitor || !agree.privacy} onClick={() => setStep(1)}>Accept and continue<ArrowRight size={16} /></Button></div>
+                <div className="mt-6 flex justify-end"><Button size="lg" disabled={!agree.monitor || !agree.privacy} onClick={acceptConsent}>Accept and continue<ArrowRight size={16} /></Button></div>
               </Card>
             )}
 
@@ -221,6 +240,11 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                 </ul>
                 <div className="mt-6 flex justify-between">
                   <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
+                  {aiOffer && aiWanted && aiState !== 'off' && (
+                    <p data-testid="ai-status" className={cx('mr-auto self-center text-[12.5px]', aiState === 'on' ? 'text-violet-700' : 'text-ink-500')}>
+                      {aiState === 'on' ? 'AI proctor assistant is on for chat questions.' : aiState === 'asking' ? 'Waiting for you to allow Claude…' : 'AI proctor assistant unavailable: standard answers will be used.'}
+                    </p>
+                  )}
                   <Button size="lg" onClick={start} disabled={starting}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
                 </div>
               </Card>

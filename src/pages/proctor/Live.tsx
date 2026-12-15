@@ -278,12 +278,12 @@ function Inbox({ examId }: { examId: string }) {
           {t.list.map((m) => (
             <div key={m.id} className={cx('flex', m.from === 'proctor' ? 'justify-end' : 'justify-start')}>
               <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'proctor' ? (m.kind === 'warning' ? 'bg-amber-100 text-amber-900' : 'bg-brand-600 text-white') : 'bg-ink-100 text-ink-800')}>
-                {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{fmtTime(m.at)}{m.needsAck && (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement')}{m.auto ? ' · auto-reply (demo)' : ''}</p>
+                {m.text}<p className="mt-0.5 text-[10.5px] opacity-70">{fmtTime(m.at)}{m.needsAck && (m.acked ? ' · acknowledged' : ' · awaiting acknowledgement')}{m.auto ? (m.ai ? ' · AI auto-reply (demo)' : ' · auto-reply (demo)') : ''}</p>
               </div>
             </div>
           ))}
         </div>
-        <QuickReplies learnerText={[...t.list].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setText(x); document.getElementById('proctor-reply')?.focus(); }} />
+        <QuickReplies attemptId={t.id} learnerText={[...t.list].reverse().find((m) => m.from === 'learner')?.text} onPick={(x) => { setText(x); document.getElementById('proctor-reply')?.focus(); }} />
         <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; actions.sendMessage({ examId, attemptId: t.id, from: 'proctor', fromName: 'Proctor', kind: 'message', text: text.trim() }); setText(''); }} className="flex gap-2 p-2 pt-1">
           <input id="proctor-reply" value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…" className="h-9 flex-1 rounded-lg bg-ink-50 px-3 text-[14px] outline-none ring-1 ring-ink-200 focus:ring-2 focus:ring-brand-500" />
           <Button size="sm" className="h-9" aria-label="Send reply"><Send size={14} /></Button>

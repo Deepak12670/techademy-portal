@@ -140,7 +140,9 @@ export interface ChatMessage {
   readByProctor: boolean;
   needsAck?: boolean;
   acked?: boolean;
-  auto?: boolean; // demo only: sent by the simulated proctor, labelled as an auto-reply
+  auto?: boolean; // demo only: sent automatically, labelled as an auto-reply
+  ai?: boolean; // the automatic reply was written by Claude (else the standard answer)
+  inReplyTo?: string; // the learner message an automatic reply answers
 }
 
 export interface AuditEntry {
