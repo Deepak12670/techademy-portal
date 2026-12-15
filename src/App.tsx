@@ -62,7 +62,8 @@ export default function App() {
   // route guard (production: enforced again by RLS on every query)
   let view: Route = r;
   if (!user) view = r.name === 'login' ? r : { name: 'home' };
-  else if (r.name === 'login' || r.name === 'home' || !ALLOWED[r.name].includes(user.role)) view = home(user.role);
+  else if (r.name === 'home') view = r; // the homepage is open to everyone, signed in or not
+  else if (r.name === 'login' || !ALLOWED[r.name].includes(user.role)) view = home(user.role);
   if (user && 'attemptId' in view && !s.attempts[view.attemptId]) view = home(user.role);
   if (user?.role === 'learner' && 'attemptId' in view && s.attempts[view.attemptId].userId !== user.id) view = home('learner');
 

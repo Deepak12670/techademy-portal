@@ -41,7 +41,7 @@ export default function Login() {
         <div className="relative hidden overflow-hidden bg-[#07051a] p-10 text-white lg:flex lg:flex-col">
           <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,.14)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_50%_45%,black,transparent_70%)]" />
           <div className="pointer-events-none absolute left-1/2 top-[45%] h-[460px] w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl" style={{ background: 'radial-gradient(circle, #f5761a30, transparent 65%)' }} />
-          <button onClick={() => actions.navigate({ name: 'home' })} className="relative self-start" aria-label="Techademy home"><Logo dark /></button>
+          <div className="relative self-start"><Logo dark /></div>
           <div className="relative my-auto flex justify-center py-8"><div className="w-[min(400px,80%)]"><AnimatedMark width={400} delay={0.1} /></div></div>
           <div className="relative max-w-lg">
             <h1 className="text-[36px] font-semibold leading-[1.08] tracking-tight">Learn. Assess. Certify.</h1>

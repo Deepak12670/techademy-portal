@@ -1,8 +1,9 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Eye, GraduationCap, ScanFace, ShieldCheck, Users } from 'lucide-react';
-import { actions } from '../lib/store';
+import { actions, me, useStore } from '../lib/store';
 import { AnimatedMark, BrandLogo, ORANGE, RING_DONE, Wordmark } from '../components/Brand';
 import { BACKEND_MODE } from '../lib/backend';
+import { HomeLink } from '../components/SimFeed';
 
 const FEATURES = [
   { icon: <GraduationCap size={20} />, title: 'Distraction-free exams', body: 'Timed papers with a question palette, mark-for-review and auto-save. The face cam stays on screen and the keyboard stays locked.' },
@@ -13,7 +14,10 @@ const FEATURES = [
 export default function Landing() {
   const reduce = useReducedMotion();
   const after = reduce ? 0 : RING_DONE[2] + 0.4;
-  const go = () => actions.navigate({ name: 'login' });
+  const user = me(useStore());
+  const signedIn = !!user;
+  // signed in: straight to the user's own dashboard; otherwise to sign in
+  const go = () => actions.navigate(!user ? { name: 'login' } : user.role === 'learner' ? { name: 'learner-home' } : user.role === 'proctor' ? { name: 'proctor-live' } : { name: 'admin', tab: 'overview' });
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#07051a] text-white">
@@ -29,12 +33,12 @@ export default function Landing() {
       {BACKEND_MODE === 'demo' && <div className="relative z-10 bg-white/[0.04] px-4 py-1.5 text-center text-[12px] text-slate-400">Demo mode · sample data in this browser</div>}
 
       <header className="relative z-10 mx-auto flex max-w-6xl items-center px-5 py-5">
-        <BrandLogo dark size="sm" />
+        <HomeLink><BrandLogo dark size="sm" /></HomeLink>
         <nav className="ml-10 hidden gap-7 text-[14px] text-slate-400 md:flex">
           <a href="#platform" className="hover:text-white">Platform</a>
           <a href="#integrity" className="hover:text-white">Integrity</a>
         </nav>
-        <button onClick={go} className="ml-auto rounded-lg px-4 py-2 text-[14px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/10">Sign in</button>
+        <button onClick={go} className="ml-auto rounded-lg px-4 py-2 text-[14px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/10">{signedIn ? 'Go to dashboard' : 'Sign in'}</button>
       </header>
 
       <main className="relative z-10">
@@ -55,7 +59,7 @@ export default function Landing() {
           <motion.div className="mt-8 flex flex-wrap justify-center gap-3"
             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: after + 0.55, duration: 0.6 }}>
             <button onClick={go} className="group inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[15px] font-semibold text-[#1a0d03] shadow-[0_0_40px_-8px_rgba(245,118,26,.75)] transition hover:brightness-110" style={{ background: ORANGE }}>
-              Sign in <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
+              {signedIn ? 'Go to dashboard' : 'Sign in'} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
             </button>
             <button onClick={go} className="inline-flex h-12 items-center rounded-xl px-6 text-[15px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/5">Try the demo exam</button>
           </motion.div>

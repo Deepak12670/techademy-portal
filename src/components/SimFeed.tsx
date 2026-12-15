@@ -1,4 +1,6 @@
 import { BrandLogo } from './Brand';
+import { actions } from '../lib/store';
+import type { ReactNode } from 'react';
 import { memo } from 'react';
 import type { SnapshotSpec } from '../lib/types';
 
@@ -87,5 +89,15 @@ export const SimFeed = memo(function SimFeed({ snap, className, label = true }: 
 
 /** App logo: the Techademy ring mark + wordmark (see Brand.tsx). */
 export function Logo({ dark = false, size = 'md' }: { dark?: boolean; size?: 'sm' | 'md' }) {
-  return <BrandLogo dark={dark} size={size} />;
+  return <HomeLink><BrandLogo dark={dark} size={size} /></HomeLink>;
+}
+
+/** Wraps the logo so a click goes to the Techademy homepage. */
+export function HomeLink({ children }: { children: ReactNode }) {
+  return (
+    <a href="#home" onClick={(e) => { e.preventDefault(); actions.navigate({ name: 'home' }); }} aria-label="Techademy home" title="Techademy home"
+      className="rounded-lg transition hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-500">
+      {children}
+    </a>
+  );
 }
