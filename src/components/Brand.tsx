@@ -9,6 +9,8 @@ import { useId } from 'react';
 export const ORANGE = '#ff7a12';
 export const ORANGE_HI = '#ffb13d';
 export const GOLD = '#ffd98a';
+export const PINK = '#ff3d9a';
+export const PINK_HI = '#ff8fd0';
 export const INK = '#0a061f'; // the logo's deep navy-violet ground
 
 export const RINGS = [
@@ -85,62 +87,42 @@ function rand(seed: number) {
   return x - Math.floor(x);
 }
 
-/** Path for a regular polygon of n sides, radius R, centred on 0,0. */
-function poly(n: number, R: number, rot = 0) {
-  return Array.from({ length: n }, (_, k) => {
-    const a = rot + (k / n) * Math.PI * 2;
-    return `${k ? 'L' : 'M'}${(R * Math.cos(a)).toFixed(2)} ${(R * Math.sin(a)).toFixed(2)}`;
-  }).join(' ') + 'Z';
+/** Arc of a circle of radius R from angle a0, sweeping `sweep` radians, centred on 0,0. */
+function arc(R: number, a0: number, sweep: number) {
+  const p = (a: number) => `${(R * Math.cos(a)).toFixed(2)} ${(R * Math.sin(a)).toFixed(2)}`;
+  return `M${p(a0)} A${R} ${R} 0 ${sweep > Math.PI ? 1 : 0} 1 ${p(a0 + sweep)}`;
 }
 
 /**
- * A rotating "spell circle" that conjures one ring: concentric rune bands and
- * inscribed squares spin up around the ring's centre, sparks swirl in, then it
- * settles into a faint, slowly turning halo.
+ * Conjures one ring: pink comet arcs spiral in from wide orbits, tighten onto
+ * the ring's path and vanish as it forms, while pink sparks are drawn in.
+ * Nothing of it stays on screen afterwards.
  */
-function SpellCircle({ r, at, d, reduce, idx }: { r: number; at: number; d: (n: number) => number; reduce: boolean | null; idx: number }) {
-  const R = r * 1.55 + 5;
-  const dir = idx % 2 ? -1 : 1;
-  const draw = (delay: number, dur: number): object => ({
-    initial: { pathLength: reduce ? 1 : 0 },
-    animate: { pathLength: 1 },
-    transition: { delay: d(at + delay), duration: reduce ? 0 : dur, ease: EASE },
-  });
-  const spin = (sec: number, sense: number) =>
-    reduce ? null : <animateTransform attributeName="transform" type="rotate" from="0" to={`${360 * sense}`} dur={`${sec}s`} repeatCount="indefinite" />;
-  const sparks = reduce ? [] : Array.from({ length: 14 }, (_, k) => {
+function Swirl({ r, at, d, reduce, idx, grad }: { r: number; at: number; d: (n: number) => number; reduce: boolean | null; idx: number; grad: string }) {
+  if (reduce) return null;
+  const sparks = Array.from({ length: 12 }, (_, k) => {
     const a = rand(idx * 31 + k) * Math.PI * 2;
-    const from = R * (1.5 + rand(k * 7 + idx) * 0.8);
-    return { a, from, delay: rand(k * 13 + idx * 3) * 0.9, size: 0.25 + rand(k + idx * 11) * 0.35 };
+    return { a, from: r * 2.4 + 4 + rand(k * 7 + idx) * 6, delay: rand(k * 13 + idx * 3) * 1.1, size: 0.25 + rand(k + idx * 11) * 0.3 };
   });
-
   return (
-    <motion.g
-      initial={{ opacity: reduce ? 0.35 : 0 }}
-      animate={reduce ? { opacity: 0.35 } : { opacity: [0, 1, 1, 0.32] }}
-      transition={{ delay: d(at), duration: 3.2, times: [0, 0.12, 0.6, 1] }}
-      stroke={GOLD} fill="none"
-    >
-      <g>
-        {spin(28, dir)}
-        <motion.circle r={R} strokeWidth={0.32} {...draw(0, 1.1)} />
-        <motion.circle r={R - 1.3} strokeWidth={0.9} strokeDasharray="0.35 0.9" {...draw(0.15, 1.1)} />
-        <motion.path d={poly(4, R - 2.1)} strokeWidth={0.3} {...draw(0.35, 1)} />
-        <motion.path d={poly(4, R - 2.1, Math.PI / 4)} strokeWidth={0.3} {...draw(0.45, 1)} />
-      </g>
-      <g>
-        {spin(18, -dir)}
-        <motion.circle r={(R - 2.1) * 0.72} strokeWidth={0.28} strokeDasharray="2 0.8 0.4 0.8" {...draw(0.3, 1.1)} />
-        <motion.path d={poly(3, (R - 2.1) * 0.72, -Math.PI / 2)} strokeWidth={0.25} {...draw(0.55, 0.9)} />
-        <motion.path d={poly(3, (R - 2.1) * 0.72, Math.PI / 2)} strokeWidth={0.25} {...draw(0.65, 0.9)} />
-      </g>
+    <g>
+      {[0, 1, 2].map((k) => {
+        const R0 = r * (2.1 + k * 0.45) + 4;
+        return (
+          <motion.g key={k} initial={{ rotate: k * 120, scale: R0 / r, opacity: 0 }}
+            animate={{ rotate: k * 120 + 540, scale: 1, opacity: [0, 1, 1, 0] }}
+            transition={{ delay: d(at + k * 0.12), duration: 1.9, ease: [0.3, 0, 0.2, 1], opacity: { delay: d(at + k * 0.12), duration: 1.9, times: [0, 0.15, 0.75, 1] } }}>
+            <path d={arc(r, 0, 1.9)} stroke={`url(#${grad})`} fill="none" strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 2.4 - k * 0.6 }} />
+          </motion.g>
+        );
+      })}
       {sparks.map((s, k) => (
-        <motion.circle key={k} r={s.size} fill="#fff6dc" stroke="none"
+        <motion.circle key={k} r={s.size} fill={k % 3 ? '#ffc2e0' : '#fff1d6'}
           initial={{ x: Math.cos(s.a) * s.from, y: Math.sin(s.a) * s.from, opacity: 0 }}
-          animate={{ x: Math.cos(s.a + 1.6 * dir) * r, y: Math.sin(s.a + 1.6 * dir) * r, opacity: [0, 1, 0] }}
+          animate={{ x: Math.cos(s.a + 1.6) * r, y: Math.sin(s.a + 1.6) * r, opacity: [0, 1, 0] }}
           transition={{ delay: d(at + s.delay), duration: 1.2, ease: 'easeIn' }} />
       ))}
-    </motion.g>
+    </g>
   );
 }
 
@@ -185,7 +167,7 @@ export function AnimatedMark({ width = 420, delay = 0.2, loop = true }: { width?
   const done = RING_DONE[3];
 
   return (
-    <svg viewBox={VB} style={{ width: '100%', maxWidth: width, height: 'auto' }} role="img" aria-label="Techademy logo being conjured: four rings form one by one inside rotating spell circles" className="overflow-visible">
+    <svg viewBox={VB} style={{ width: '100%', maxWidth: width, height: 'auto' }} role="img" aria-label="Techademy logo forming: four rings appear one by one, each drawn in by swirling pink light" className="overflow-visible">
       <defs>
         <linearGradient id={`g${id}`} x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor={ORANGE} /><stop offset=".6" stopColor={ORANGE_HI} /><stop offset="1" stopColor={GOLD} /></linearGradient>
         <filter id={`glow${id}`} x="-80%" y="-80%" width="260%" height="260%">
@@ -196,14 +178,24 @@ export function AnimatedMark({ width = 420, delay = 0.2, loop = true }: { width?
         <filter id={`soft${id}`} x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="0.5" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
+        <linearGradient id={`p${id}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={PINK_HI} /><stop offset="1" stopColor={PINK} stopOpacity=".2" /></linearGradient>
+        <linearGradient id={`pl${id}`} x1="0" y1="1" x2="1" y2="0"><stop offset="0" stopColor={PINK} /><stop offset="1" stopColor={PINK_HI} /></linearGradient>
         <radialGradient id={`dot${id}`}><stop offset="0" stopColor="#fff" /><stop offset=".45" stopColor={GOLD} /><stop offset="1" stopColor={ORANGE} stopOpacity="0" /></radialGradient>
       </defs>
 
-      {/* spell circles behind the rings */}
-      <g filter={`url(#soft${id})`}>
+      {/* pink comet arcs that conjure each ring, then vanish */}
+      {RINGS.map((r, i) => (
+        <g key={r.cx} transform={`translate(${r.cx} ${r.cy})`}>
+          <Swirl r={r.r} at={STEP_AT[i]} d={d} reduce={reduce} idx={i} grad={`p${id}`} />
+        </g>
+      ))}
+
+      {/* pink neon lines hugging each ring */}
+      <g stroke={`url(#pl${id})`} fill="none" strokeLinecap="round" filter={`url(#soft${id})`}>
         {RINGS.map((r, i) => (
-          <g key={r.cx} transform={`translate(${r.cx} ${r.cy})`}>
-            <SpellCircle r={r.r} at={STEP_AT[i]} d={d} reduce={reduce} idx={i} />
+          <g key={r.cx}>
+            <motion.circle cx={r.cx} cy={r.cy} r={r.r + r.sw / 2 + 1.1} strokeWidth={0.42} strokeOpacity={0.95} transform={`rotate(${[200, 190, 245, 180][i]} ${r.cx} ${r.cy})`} {...draw(RING_DONE[i] - 0.4, 1.2)} />
+            <motion.circle cx={r.cx} cy={r.cy} r={Math.max(1.2, r.r - r.sw / 2 - 0.9)} strokeWidth={0.3} strokeOpacity={0.6} transform={`rotate(${[20, 10, 65, 0][i]} ${r.cx} ${r.cy})`} {...draw(RING_DONE[i] - 0.2, 1.2)} />
           </g>
         ))}
       </g>
@@ -216,7 +208,7 @@ export function AnimatedMark({ width = 420, delay = 0.2, loop = true }: { width?
             <motion.circle cx={r.cx} cy={r.cy} r={r.r} strokeWidth={r.sw} transform={`rotate(${[160, 150, 205, 140][i]} ${r.cx} ${r.cy})`} {...draw(STEP_AT[i] + 0.6, 1.3)} />
             {/* white-hot core along the ring */}
             <motion.circle cx={r.cx} cy={r.cy} r={r.r} strokeWidth={Math.max(0.35, r.sw * 0.28)} stroke="#fff4d6" strokeOpacity={0.85} transform={`rotate(${[160, 150, 205, 140][i]} ${r.cx} ${r.cy})`} {...draw(STEP_AT[i] + 0.6, 1.3)} />
-            <motion.circle cx={r.cx} cy={r.cy} r={r.r + r.sw / 2} strokeWidth={0.7} stroke={GOLD} style={{ transformOrigin: `${r.cx}px ${r.cy}px` }} {...flash(RING_DONE[i])} />
+            <motion.circle cx={r.cx} cy={r.cy} r={r.r + r.sw / 2} strokeWidth={0.7} stroke={PINK_HI} style={{ transformOrigin: `${r.cx}px ${r.cy}px` }} {...flash(RING_DONE[i])} />
           </g>
         ))}
       </g>
