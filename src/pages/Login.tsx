@@ -5,7 +5,8 @@ import { actions } from '../lib/store';
 import { DEMO } from '../data/seed';
 import { BACKEND_MODE, api } from '../lib/backend';
 import { Button, Field, inputCls, cx } from '../components/ui';
-import { Logo, SimFeed } from '../components/SimFeed';
+import { Logo } from '../components/SimFeed';
+import { AnimatedMark } from '../components/Brand';
 import { DemoBanner } from '../components/Shell';
 import type { Role } from '../lib/types';
 
@@ -33,33 +34,26 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-screen flex-col">
       <DemoBanner />
       <div className="grid flex-1 lg:grid-cols-[1.05fr_1fr]">
         {/* brand panel */}
-        <div className="relative hidden overflow-hidden bg-navy-900 p-10 text-white lg:flex lg:flex-col">
-          <Logo dark />
-          <div className="mt-auto max-w-lg">
-            <h1 className="text-[40px] font-semibold leading-[1.08] tracking-tight">Certification exams, proctored in the browser.</h1>
-            <p className="mt-4 text-[15px] leading-relaxed text-slate-300">Learners sit their exam from any laptop. Proctors supervise fifty or more candidates from one live control room and review every flagged attempt with evidence before a person decides.</p>
+        <div className="relative hidden overflow-hidden bg-[#050608] p-10 text-white lg:flex lg:flex-col">
+          <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,.14)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_at_50%_45%,black,transparent_70%)]" />
+          <div className="pointer-events-none absolute left-1/2 top-[45%] h-[460px] w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl" style={{ background: 'radial-gradient(circle, #ec823a30, transparent 65%)' }} />
+          <button onClick={() => actions.navigate({ name: 'home' })} className="relative self-start" aria-label="Techademy home"><Logo dark /></button>
+          <div className="relative my-auto flex justify-center py-8"><div className="w-[min(400px,80%)]"><AnimatedMark width={400} delay={0.1} /></div></div>
+          <div className="relative max-w-lg">
+            <h1 className="text-[36px] font-semibold leading-[1.08] tracking-tight">Learn. Assess. Certify.</h1>
+            <p className="mt-3 text-[15px] leading-relaxed text-slate-400">Sit your exam from any laptop. Proctors supervise the whole batch from one live room, and every flagged attempt is reviewed by a person.</p>
           </div>
-          {/* product vignette */}
-          <div className="relative mt-10 rounded-2xl bg-navy-800 p-4 ring-1 ring-white/10">
-            <div className="mb-3 flex items-center gap-2 text-xs text-slate-400"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />Live proctoring · 48 candidates</div>
-            <div className="grid grid-cols-4 gap-2">
-              {[{ s: 'normal', h: 20 }, { s: 'away', h: 200 }, { s: 'normal', h: 120 }, { s: 'two', h: 310 }].map((x, i) => (
-                <div key={i} className={cx('relative overflow-hidden rounded-lg ring-2', i === 3 ? 'ring-red-500' : i === 1 ? 'ring-amber-400' : 'ring-transparent')}>
-                  <SimFeed snap={{ scene: x.s as never, hue: x.h }} className="block aspect-[4/3] w-full" label={false} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <p className="mt-6 text-xs text-slate-500">Techademy online assessments · practice questions on public cloud concepts, not affiliated with any cloud provider.</p>
+          <p className="relative mt-8 text-xs text-slate-500">© Techademy · Assessments & Proctoring</p>
         </div>
 
         {/* form */}
         <div className="flex items-center justify-center bg-white px-5 py-10">
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-[400px]">
+            <button onClick={() => actions.navigate({ name: 'home' })} className="mb-2 inline-flex items-center gap-1 text-[13px] text-ink-500 hover:text-ink-800">← Home</button>
             <div className="lg:hidden"><Logo /></div>
             <h2 className="mt-8 text-2xl font-semibold tracking-tight text-ink-900 lg:mt-0">Sign in</h2>
             <p className="mt-1 text-sm text-ink-500">Choose how you are taking part today.</p>

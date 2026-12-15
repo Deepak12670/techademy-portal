@@ -14,6 +14,7 @@ import { DEFAULT_WEIGHTS, EVENT_META, riskLevel, riskScore } from './risk';
  * ------------------------------------------------------------------------ */
 
 export type Route =
+  | { name: 'home' }
   | { name: 'login' }
   | { name: 'learner-home' }
   | { name: 'precheck'; attemptId: string }
@@ -42,7 +43,7 @@ const KEY = 'techademy-demo-v1';
 const TAB = Math.random().toString(36).slice(2);
 
 function load(): State {
-  const fresh = (): State => ({ ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'login' }, toasts: [], savedAt: Date.now(), now: Date.now() });
+  const fresh = (): State => ({ ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now() });
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -51,7 +52,7 @@ function load(): State {
       if (Date.now() - s.savedAt < 2 * 3600_000) {
         const session = sessionStorage.getItem(KEY + '-session');
         const sess = session ? JSON.parse(session) : null;
-        return { ...s, toasts: [], now: Date.now(), currentUserId: sess?.uid ?? null, route: sess?.route ?? { name: 'login' } };
+        return { ...s, toasts: [], now: Date.now(), currentUserId: sess?.uid ?? null, route: sess?.route ?? { name: 'home' } };
       }
     }
   } catch { /* storage unavailable: run in memory */ }
@@ -177,7 +178,7 @@ export const actions = {
     set((s) => ({ currentUserId: u.id, route, audit: [...s.audit, { id: uid('au'), at: Date.now(), actor: u.name, role: u.role, action: 'auth.sign_in', target: u.email }] }));
     return null;
   },
-  logout() { set(() => ({ currentUserId: null, route: { name: 'login' } })); },
+  logout() { set(() => ({ currentUserId: null, route: { name: 'home' } })); },
 
   setIdentity(attemptId: string, status: Attempt['identity']['status'], capturedUrl: string | undefined, simulated: boolean) {
     patchAttempt(attemptId, { identity: { status, capturedUrl, simulated } });
@@ -327,7 +328,7 @@ export const actions = {
   setWeights(w: RiskWeights) { set((s) => ({ weights: w, audit: [...s.audit, audit('settings.weights', 'risk')] })); },
   resetDemo() {
     try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY + '-session'); } catch { /* */ }
-    state = { ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'login' }, toasts: [], savedAt: Date.now(), now: Date.now() };
+    state = { ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now() };
     listeners.forEach((l) => l());
   },
 };

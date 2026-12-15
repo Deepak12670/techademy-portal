@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, BellRing, Bookmark, BookmarkCheck, Camera, CameraOff, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FlaskConical,
-  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, ScanFace, Send, ShieldCheck, Wifi, WifiOff,
+  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, ScanFace, Send, Wifi, WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actions, examOf, remainingSec, useStore, userOf, toast } from '../../lib/store';
@@ -11,6 +11,7 @@ import { EVENT_META } from '../../lib/risk';
 import type { EventType, Question } from '../../lib/types';
 import { Button, Modal, Pill, cx, fmtShort, hms } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
+import { TechademyMark } from '../../components/Brand';
 
 const POLITE: Partial<Record<EventType, string>> = {
   no_face: 'We can’t see your face. Please sit in front of the camera.',
@@ -236,7 +237,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       {/* ===== header ===== */}
       <header className="z-20 bg-navy-900 text-white">
         <div className="flex h-14 items-center gap-3 px-3 sm:px-5">
-          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-600"><ShieldCheck size={17} /></div>
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#0b0d1c] ring-1 ring-white/10"><TechademyMark size={24} /></div>
           <div className="min-w-0 leading-tight">
             <p className="truncate text-[14px] font-semibold">{exam.title}</p>
             <p className="truncate text-[11.5px] text-slate-400">{user.name} · ID {user.candidateId} · Attempt {a.attemptNo}</p>

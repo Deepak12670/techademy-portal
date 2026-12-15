@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { actions, getState, useStore, me, type Route } from './lib/store';
 import { Toasts } from './components/ui';
 import Login from './pages/Login';
+import Landing from './pages/Landing';
 import LearnerHome from './pages/learner/Home';
 import Precheck from './pages/learner/Precheck';
 import Exam from './pages/learner/Exam';
@@ -15,6 +16,7 @@ import Admin from './pages/admin/Admin';
 import type { Role } from './lib/types';
 
 const ALLOWED: Record<Route['name'], Role[]> = {
+  home: ['learner', 'proctor', 'admin'],
   login: ['learner', 'proctor', 'admin'],
   'learner-home': ['learner'], precheck: ['learner'], exam: ['learner'], 'learner-done': ['learner'],
   'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'],
@@ -33,7 +35,7 @@ function fromHash(h: string): Route | null {
   if (!name) return null;
   if (name.startsWith('admin-')) return { name: 'admin', tab: name.slice(6) as never };
   if (id && ['precheck', 'exam', 'learner-done', 'proctor-monitor', 'proctor-review'].includes(name)) return { name, attemptId: id } as Route;
-  if (['login', 'learner-home', 'proctor-live', 'proctor-queue'].includes(name)) return { name } as Route;
+  if (['home', 'login', 'learner-home', 'proctor-live', 'proctor-queue'].includes(name)) return { name } as Route;
   return null;
 }
 
@@ -59,13 +61,14 @@ export default function App() {
 
   // route guard (production: enforced again by RLS on every query)
   let view: Route = r;
-  if (!user) view = { name: 'login' };
-  else if (r.name === 'login' || !ALLOWED[r.name].includes(user.role)) view = home(user.role);
+  if (!user) view = r.name === 'login' ? r : { name: 'home' };
+  else if (r.name === 'login' || r.name === 'home' || !ALLOWED[r.name].includes(user.role)) view = home(user.role);
   if (user && 'attemptId' in view && !s.attempts[view.attemptId]) view = home(user.role);
   if (user?.role === 'learner' && 'attemptId' in view && s.attempts[view.attemptId].userId !== user.id) view = home('learner');
 
   const page = (() => {
     switch (view.name) {
+      case 'home': return <Landing />;
       case 'login': return <Login />;
       case 'learner-home': return <LearnerHome />;
       case 'precheck': return <Precheck attemptId={view.attemptId} />;

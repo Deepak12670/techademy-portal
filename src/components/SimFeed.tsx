@@ -1,3 +1,4 @@
+import { BrandLogo } from './Brand';
 import { memo } from 'react';
 import type { SnapshotSpec } from '../lib/types';
 
@@ -84,19 +85,7 @@ export const SimFeed = memo(function SimFeed({ snap, className, label = true }: 
   );
 });
 
+/** App logo: the Techademy ring mark + wordmark (see Brand.tsx). */
 export function Logo({ dark = false, size = 'md' }: { dark?: boolean; size?: 'sm' | 'md' }) {
-  const s = size === 'sm' ? 26 : 32;
-  return (
-    <div className="flex items-center gap-2.5">
-      <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill={dark ? '#1f5fd1' : '#111a2e'} />
-        <path d="M9.5 19.5a4.5 4.5 0 0 1 1.1-8.86A6 6 0 0 1 22 12.3a3.7 3.7 0 0 1 .6 7.2" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-        <path d="m12.5 19 2.6 2.6 5.4-5.6" fill="none" stroke="#5eead4" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <div className="leading-none">
-        <div className={`text-[15px] font-bold tracking-tight ${dark ? 'text-white' : 'text-ink-900'}`}>Techademy</div>
-        {size === 'md' && <div className={`mt-0.5 text-[11px] ${dark ? 'text-slate-400' : 'text-ink-500'}`}>Assessments & Proctoring</div>}
-      </div>
-    </div>
-  );
+  return <BrandLogo dark={dark} size={size} />;
 }
