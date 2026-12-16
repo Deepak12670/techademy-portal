@@ -37,7 +37,9 @@ npm run typecheck      # app + server functions
 
 ### 2. Dummy data
 
-On your own computer (never in the browser), with the keys in `.env.local` (copy `.env.example`):
+Easiest: open `supabase/seed.sql`, paste it into **Supabase → SQL Editor** and click **Run** (after the migration). No Node needed.
+
+Or, on your own computer (never in the browser), with the keys in `.env.local` (copy `.env.example`):
 
 ```bash
 npm run seed
