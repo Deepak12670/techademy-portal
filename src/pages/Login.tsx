@@ -1,25 +1,15 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Eye, EyeOff, GraduationCap, Info, Lock, Mail, ShieldCheck, UserCog } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
 import { useState } from 'react';
-import { actions, DEMO_PASSWORD } from '../lib/store';
-import { DEMO } from '../data/seed';
-import { BACKEND_MODE } from '../lib/backend';
+import { actions } from '../lib/store';
 import { Button, Field, inputCls } from '../components/ui';
 import { Logo } from '../components/SimFeed';
 import { AnimatedMark } from '../components/Brand';
-import { DemoBanner } from '../components/Shell';
-
-const DEMO_ACCOUNTS = [
-  { label: 'Learner', email: DEMO.learnerEmail, icon: <GraduationCap size={14} /> },
-  { label: 'Proctor', email: DEMO.proctorEmail, icon: <Eye size={14} /> },
-  { label: 'Admin', email: DEMO.adminEmail, icon: <UserCog size={14} /> },
-];
 
 /** One sign-in for learners, proctors and admins: email + password. The account decides where you land. */
 export default function Login() {
-  const demo = BACKEND_MODE === 'demo';
-  const [email, setEmail] = useState(demo ? DEMO.learnerEmail : '');
-  const [password, setPassword] = useState(demo ? DEMO_PASSWORD : '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +23,6 @@ export default function Login() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <DemoBanner />
       <div className="grid flex-1 lg:grid-cols-[1.05fr_1fr]">
         {/* brand panel */}
         <div className="relative hidden overflow-hidden bg-[#07051a] p-10 text-white lg:flex lg:flex-col">
@@ -77,17 +66,6 @@ export default function Login() {
             </form>
             <p className="mt-4 flex items-start gap-2 text-[13px] text-ink-500"><Info size={14} className="mt-0.5 shrink-0" />Forgot your password, or first time here? Your administrator creates your account and sets your password. You choose your own after the first sign-in.</p>
 
-            {demo && (
-              <div className="mt-8 rounded-xl bg-ink-50 p-4 ring-1 ring-ink-200">
-                <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-800"><ShieldCheck size={15} className="text-emerald-600" />Demo accounts · password <span className="font-mono text-xs">{DEMO_PASSWORD}</span></p>
-                <div className="mt-2 grid grid-cols-3 gap-1.5">
-                  {DEMO_ACCOUNTS.map((d) => (
-                    <button key={d.label} type="button" onClick={() => { setEmail(d.email); setPassword(DEMO_PASSWORD); setErr(null); }} className="flex items-center justify-center gap-1.5 rounded-lg bg-white px-2 py-2 text-[12.5px] font-medium text-ink-700 ring-1 ring-ink-200 hover:bg-ink-100">{d.icon}{d.label}</button>
-                  ))}
-                </div>
-                <p className="mt-2 flex items-start gap-1.5 text-xs text-ink-500"><Lock size={12} className="mt-0.5 shrink-0" />Tip: open the learner in one tab and the proctor in another. Both views update together.</p>
-              </div>
-            )}
           </motion.div>
         </div>
       </div>
