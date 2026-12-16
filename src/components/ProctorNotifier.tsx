@@ -95,15 +95,15 @@ export function ProctorNotifier() {
   return (
     <div className="pointer-events-none fixed right-4 top-[96px] z-[70] flex w-[min(360px,calc(100vw-32px))] flex-col items-end gap-2">
       <div className="pointer-events-auto flex items-center gap-1.5">
-        {notes.length > 1 && <button onClick={() => setNotes([])} className="rounded-full bg-navy-900/90 px-2.5 py-1 text-[11.5px] font-medium text-white shadow hover:bg-navy-800">Clear {notes.length}</button>}
+        {notes.length > 1 && <button onClick={() => setNotes([])} className="rounded-full bg-navy-900/90 px-2.5 py-1 text-[11.5px] font-medium text-white shadow hover:bg-navy-800">{notes.length > 3 ? `${notes.length - 3} more · ` : ''}Clear {notes.length}</button>}
         <button onClick={toggleSound} title={muted ? 'Turn alert sound on' : 'Mute alert sound'} aria-label={muted ? 'Turn alert sound on' : 'Mute alert sound'}
           className="grid h-7 w-7 place-items-center rounded-full bg-navy-900/90 text-white shadow hover:bg-navy-800">{muted ? <BellOff size={13} /> : <Bell size={13} />}</button>
       </div>
-      <div className="pointer-events-auto flex max-h-[calc(100vh-150px)] w-full flex-col gap-2 overflow-y-auto p-1 scrollbar-thin">
+      <div className="flex w-full flex-col gap-2 p-1">
       <AnimatePresence initial={false}>
-        {notes.map((n) => (
+        {notes.slice(0, 3).map((n) => (
           <motion.div key={n.id} layout initial={{ opacity: 0, x: 60, scale: 0.96 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 60 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className={cx('relative flex w-full shrink-0 overflow-hidden rounded-xl bg-white shadow-lift ring-1', n.severity === 'critical' ? 'ring-red-300' : 'ring-ink-200')}>
+            className={cx('pointer-events-auto relative flex w-full shrink-0 overflow-hidden rounded-xl bg-white shadow-lift ring-1', n.severity === 'critical' ? 'ring-red-300' : 'ring-ink-200')}>
             <span className={cx('w-1.5 shrink-0', BAR[n.severity], n.severity === 'critical' && 'animate-pulse')} />
             <button onClick={() => open(n)} className="min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-ink-50">
               <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase-none text-ink-500">

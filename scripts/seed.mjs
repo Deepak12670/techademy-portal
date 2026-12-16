@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Loads DUMMY data into a Supabase project, for testing before the real learner list arrives:
- *   1 administrator, 2 proctors, 16 dummy learners, the question bank and 6 exams
+ *   1 administrator, 2 proctors, 16 dummy learners, the question bank and 7 exams (one with every question format, including coding)
  *   (one live today, so a learner can sit it straight away).
  *
  *   node scripts/seed.mjs
@@ -94,8 +94,11 @@ for (const l of LEARNERS) {
 
 must(await db.from('questions').upsert(data.questions.map((q) => ({
   id: q.id, domain: q.domain, type: q.type, marks: q.marks, difficulty: q.difficulty, text: q.text, code: q.code ?? null, options: q.options, select_count: q.selectCount ?? null,
+  coding: q.coding ?? null, word_limit: q.wordLimit ?? null,
 }))), 'questions');
-must(await db.from('answer_key').upsert(Object.entries(data.answerKey).map(([question_id, correct]) => ({ question_id, correct }))), 'answer key');
+must(await db.from('answer_key').upsert(data.questions.map((q) => ({
+  question_id: q.id, correct: data.answerKey[q.id] ?? [], tests: data.keyExtra?.[q.id]?.tests ?? [], model_answer: data.keyExtra?.[q.id]?.model ?? null,
+}))), 'answer key');
 
 const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
 must(await db.from('exams').upsert(data.exams.map((e) => ({

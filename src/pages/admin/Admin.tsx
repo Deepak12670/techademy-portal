@@ -1,13 +1,14 @@
 import { motion } from 'framer-motion';
 import {
-  Activity, BookOpen, KeyRound, CalendarClock, Check, ClipboardCopy, Copy, Download, Eye, EyeOff, FileBarChart, GraduationCap, Pencil, Plus, Radio, RotateCcw, Search, ShieldAlert, ShieldCheck, Shuffle, Trash2, Users,
+  Activity, KeyRound, CalendarClock, Check, ClipboardCopy, Copy, Download, Eye, EyeOff, FileBarChart, GraduationCap, Pencil, Plus, Radio, RotateCcw, Search, ShieldAlert, ShieldCheck, Shuffle, Trash2, Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { actions, attemptRisk, toast, useStore, type AdminTab, type State } from '../../lib/store';
 import { DEFAULT_WEIGHTS, EVENT_META, RISK_STYLE } from '../../lib/risk';
-import { sameSet } from '../../data/seed';
-import type { EventType, Exam, Question, RiskLevel, RiskWeights, User } from '../../lib/types';
+import { isAnswered, objectiveCorrect, TYPE_LABEL } from '../../../shared/grading';
+import type { EventType, Exam, RiskLevel, RiskWeights, User } from '../../lib/types';
 import { AdminShell } from '../../components/Shell';
+import { QuestionBank } from '../staff/QuestionBank';
 import { Learners, PasswordModal, StaffModal } from './People';
 import { Button, Card, CardHeader, Counter, Empty, Field, Modal, Pill, Tabs, cx, fmtDate, fmtTime, inputCls, initials } from '../../components/ui';
 
@@ -23,7 +24,7 @@ export default function Admin({ tab }: { tab: AdminTab }) {
       <div className="mx-auto max-w-[1320px]">
         {tab === 'overview' && <Overview />}
         {tab === 'exams' && <Exams creating={creating} setCreating={setCreating} />}
-        {tab === 'questions' && <Questions />}
+        {tab === 'questions' && <QuestionBank />}
         {tab === 'learners' && <Learners />}
         {tab === 'proctors' && <Proctors />}
         {tab === 'reports' && <Reports />}
@@ -341,90 +342,11 @@ function ExamEditor({ initial, isNew, onClose }: { initial: Exam; isNew: boolean
             {pool.map((q) => (
               <label key={q.id} className="flex cursor-pointer gap-2.5 px-3 py-2 hover:bg-ink-50">
                 <input type="checkbox" checked={e.questionIds.includes(q.id)} onChange={() => toggleQ(q.id)} className="mt-0.5 h-4 w-4 rounded" />
-                <span className="min-w-0"><span className="line-clamp-2 text-[13px] text-ink-800">{q.text}</span><span className="mt-0.5 flex gap-1"><Pill>{q.domain}</Pill><Pill>{q.difficulty}</Pill><Pill>{q.marks} marks</Pill>{q.type === 'multi' && <Pill tone="blue">Multi-select</Pill>}</span></span>
+                <span className="min-w-0"><span className="line-clamp-2 text-[13px] text-ink-800">{q.text}</span><span className="mt-0.5 flex gap-1"><Pill>{q.domain}</Pill><Pill>{q.difficulty}</Pill><Pill>{q.marks} marks</Pill>{q.type !== 'single' && <Pill tone="blue">{TYPE_LABEL[q.type]}</Pill>}</span></span>
               </label>
             ))}
           </div>
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-/* ------------------------------- questions ------------------------------ */
-function Questions() {
-  const s = useStore();
-  const [q, setQ] = useState('');
-  const [dom, setDom] = useState('all');
-  const [edit, setEdit] = useState<Question | null>(null);
-  const rows = s.questions.filter((x) => (dom === 'all' || x.domain === dom) && (!q || (x.id + x.text).toLowerCase().includes(q.toLowerCase())));
-  const newQ = (): Question => ({ id: 'Q' + (101 + s.questions.length + Math.floor(Math.random() * 50)), domain: 'EC2', type: 'single', marks: 2, difficulty: 'Medium', text: '', options: ['A', 'B', 'C', 'D'].map((id) => ({ id, text: '' })) });
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" /><input id="qb-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search questions" className={inputCls + ' h-9 w-64 py-1.5 pl-9 text-sm'} /></div>
-        <select id="qb-domain" value={dom} onChange={(e) => setDom(e.target.value)} className={inputCls + ' h-9 w-auto py-1.5 text-sm'}><option value="all">All domains</option>{['EC2', 'S3', 'IAM', 'VPC', 'Lambda', 'CloudWatch', 'RDS', 'ELB'].map((d) => <option key={d}>{d}</option>)}</select>
-        <span className="text-[13px] text-ink-500">{rows.length} of {s.questions.length}</span>
-        <Button className="ml-auto" onClick={() => setEdit(newQ())}><Plus size={15} />Add question</Button>
-      </div>
-      <Card className="divide-y divide-ink-100">
-        {rows.map((x) => (
-          <div key={x.id} className="flex gap-4 px-4 py-3 hover:bg-ink-50/60">
-            <span className="w-12 shrink-0 font-mono text-[12px] text-ink-500">{x.id}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[13.5px] text-ink-800">{x.text}</p>
-              <div className="mt-1.5 flex flex-wrap gap-1"><Pill tone="blue">{x.domain}</Pill><Pill>{x.difficulty}</Pill><Pill>{x.marks} marks</Pill><Pill>{x.type === 'multi' ? `Select ${x.selectCount ?? 2}` : 'Single answer'}</Pill>{x.code && <Pill tone="violet">Code</Pill>}<Pill tone="green">Key: {(s.answerKey[x.id] ?? []).join(', ')}</Pill></div>
-            </div>
-            <button onClick={() => setEdit(x)} className="self-start rounded-md p-1.5 text-ink-500 hover:bg-ink-100 hover:text-ink-800" aria-label="Edit question"><Pencil size={15} /></button>
-          </div>
-        ))}
-        {rows.length === 0 && <Empty icon={<BookOpen size={22} />} title="No questions match" />}
-      </Card>
-      {edit && <QuestionEditor key={edit.id} q={edit} keyIds={s.answerKey[edit.id] ?? []} onClose={() => setEdit(null)} />}
-    </>
-  );
-}
-
-function QuestionEditor({ q: init, keyIds, onClose }: { q: Question; keyIds: string[]; onClose: () => void }) {
-  const [q, setQ] = useState<Question>(init);
-  const [key, setKey] = useState<string[]>(keyIds);
-  const [err, setErr] = useState('');
-  const up = (p: Partial<Question>) => setQ((x) => ({ ...x, ...p }));
-  const save = () => {
-    if (!q.text.trim()) return setErr('Question text is required.');
-    if (q.options.some((o) => !o.text.trim())) return setErr('Fill in every option or remove it.');
-    if (!key.length) return setErr('Mark the correct answer.');
-    if (q.type === 'single' && key.length !== 1) return setErr('A single-answer question needs exactly one correct option.');
-    if (q.type === 'multi' && key.length < 2) return setErr('A multi-select question needs at least two correct options.');
-    actions.saveQuestion({ ...q, selectCount: q.type === 'multi' ? key.length : undefined }, key);
-    toast({ tone: 'success', title: 'Question saved', body: q.id });
-    onClose();
-  };
-  return (
-    <Modal open onClose={onClose} width="max-w-2xl" title={`Question ${q.id}`} footer={<>{err && <span className="mr-auto self-center text-[13px] font-medium text-red-600">{err}</span>}<Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save}><Check size={15} />Save question</Button></>}>
-      <div className="space-y-3">
-        <div className="grid grid-cols-4 gap-3">
-          <Field label="Domain"><select className={inputCls} value={q.domain} onChange={(e) => up({ domain: e.target.value as Question['domain'] })}>{['EC2', 'S3', 'IAM', 'VPC', 'Lambda', 'CloudWatch', 'RDS', 'ELB'].map((d) => <option key={d}>{d}</option>)}</select></Field>
-          <Field label="Type"><select className={inputCls} value={q.type} onChange={(e) => { up({ type: e.target.value as Question['type'] }); setKey([]); }}><option value="single">Single</option><option value="multi">Multi-select</option></select></Field>
-          <Field label="Difficulty"><select className={inputCls} value={q.difficulty} onChange={(e) => up({ difficulty: e.target.value as Question['difficulty'] })}>{['Easy', 'Medium', 'Hard'].map((d) => <option key={d}>{d}</option>)}</select></Field>
-          <Field label="Marks"><input type="number" min={1} className={inputCls} value={q.marks} onChange={(e) => up({ marks: +e.target.value })} /></Field>
-        </div>
-        <Field label="Question"><textarea id="q-text" rows={3} className={inputCls + ' resize-none'} value={q.text} onChange={(e) => up({ text: e.target.value })} /></Field>
-        <div>
-          <span className="mb-1 block text-[13px] font-medium text-ink-700">Options · tick the correct {q.type === 'multi' ? 'answers' : 'answer'}</span>
-          <div className="space-y-2">
-            {q.options.map((o, i) => (
-              <div key={o.id} className="flex items-center gap-2">
-                <button onClick={() => setKey(q.type === 'single' ? [o.id] : key.includes(o.id) ? key.filter((k) => k !== o.id) : [...key, o.id])}
-                  className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[13px] font-semibold ring-1', key.includes(o.id) ? 'bg-emerald-600 text-white ring-emerald-600' : 'text-ink-600 ring-ink-200 hover:bg-ink-50')} aria-label={`Mark ${o.id} correct`}>{key.includes(o.id) ? <Check size={15} /> : o.id}</button>
-                <input className={inputCls} value={o.text} onChange={(e) => up({ options: q.options.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} placeholder={`Option ${o.id}`} />
-                {q.options.length > 2 && <button onClick={() => { up({ options: q.options.filter((_, j) => j !== i).map((x, j) => ({ ...x, id: 'ABCDEF'[j] })) }); setKey([]); }} className="rounded-md p-1.5 text-ink-400 hover:text-red-600" aria-label="Remove option"><Trash2 size={15} /></button>}
-              </div>
-            ))}
-          </div>
-          {q.options.length < 6 && <Button className="mt-2" size="sm" variant="ghost" onClick={() => up({ options: [...q.options, { id: 'ABCDEF'[q.options.length], text: '' }] })}><Plus size={14} />Add option</Button>}
-        </div>
-        <p className="rounded-lg bg-ink-50 px-3 py-2 text-[12px] text-ink-600">The answer key is stored apart from the question and is never sent to the learner’s browser in production.</p>
       </div>
     </Modal>
   );
@@ -543,8 +465,9 @@ function Reports() {
   const questionView = exam && (() => {
     const qs = exam.questionIds.map((qid) => {
       const q = s.questions.find((x) => x.id === qid)!;
-      const tried = at.filter((a) => a.answers[qid]?.length);
-      const right = tried.filter((a) => sameSet(a.answers[qid], s.answerKey[qid])).length;
+      const tried = at.filter((a) => isAnswered(q.type, a.answers[qid]));
+      // full marks: objective questions by the key; written and coding answers by the marks given
+      const right = tried.filter((a) => objectiveCorrect(q, s.answerKey[qid], a.answers[qid]) ?? (a.marks?.[qid]?.awarded != null && a.marks[qid].awarded! >= q.marks)).length;
       const pct = tried.length ? Math.round((right / tried.length) * 100) : 0;
       return { q, n: tried.length, right, pct, flag: pct >= 90 ? 'Too easy or leaked?' : pct <= 30 ? 'Too hard or unclear?' : '' };
     }).sort((a, b) => b.pct - a.pct);
@@ -555,7 +478,7 @@ function Reports() {
           {qs.map((r) => (
             <div key={r.q.id} className="grid grid-cols-[56px_minmax(0,1fr)_200px] items-center gap-4 px-4 py-2.5">
               <span className="font-mono text-[12px] text-ink-500">{r.q.id}</span>
-              <div className="min-w-0"><p className="truncate text-[13px] text-ink-800">{r.q.text}</p><div className="mt-0.5 flex gap-1"><Pill>{r.q.domain}</Pill><Pill>{r.q.difficulty}</Pill>{r.flag && <Pill tone={r.pct >= 90 ? 'amber' : 'red'}>{r.flag}</Pill>}</div></div>
+              <div className="min-w-0"><p className="truncate text-[13px] text-ink-800">{r.q.text}</p><div className="mt-0.5 flex gap-1"><Pill tone="blue">{TYPE_LABEL[r.q.type]}</Pill><Pill>{r.q.domain}</Pill><Pill>{r.q.difficulty}</Pill>{r.flag && <Pill tone={r.pct >= 90 ? 'amber' : 'red'}>{r.flag}</Pill>}</div></div>
               <div className="flex items-center gap-2"><div className="h-2 flex-1 overflow-hidden rounded-full bg-ink-100"><motion.div initial={{ width: 0 }} animate={{ width: r.pct + '%' }} className={cx('h-full rounded-full', r.pct >= 90 ? 'bg-amber-400' : r.pct <= 30 ? 'bg-red-500' : 'bg-emerald-500')} /></div><span className="w-10 text-right text-[13px] font-semibold text-ink-900">{r.pct}%</span></div>
             </div>
           ))}
@@ -568,7 +491,7 @@ function Reports() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <Tabs value={kind} onChange={setKind} items={[{ value: 'exam', label: 'Exam report' }, { value: 'batch', label: 'Batch report' }, { value: 'question', label: 'Question report' }]} />
-        {kind !== 'batch' && <select id="rep-exam" value={examId} onChange={(e) => setExamId(e.target.value)} className={inputCls + ' h-9 w-auto py-1.5 text-sm'}>{withAttempts.map((e) => <option key={e.id} value={e.id}>{e.code} · {e.title}</option>)}</select>}
+        {kind !== 'batch' && <select id="rep-exam" value={examId} onChange={(e) => setExamId(e.target.value)} className={inputCls.replace('w-full ', '') + ' h-9 w-auto py-1.5 text-sm'}>{withAttempts.map((e) => <option key={e.id} value={e.id}>{e.code} · {e.title}</option>)}</select>}
       </div>
       {!exam && kind !== 'batch' ? <Card><Empty icon={<FileBarChart size={22} />} title="No completed attempts yet" /></Card> : kind === 'exam' ? examView : kind === 'batch' ? batchView : questionView}
     </div>

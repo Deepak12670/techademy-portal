@@ -33,12 +33,13 @@ function UserChip({ dark }: { dark?: boolean }) {
   );
 }
 
-export function ProctorShell({ children, active, right }: { children: ReactNode; active: 'live' | 'queue'; right?: ReactNode }) {
+export function ProctorShell({ children, active, right }: { children: ReactNode; active: 'live' | 'queue' | 'questions'; right?: ReactNode }) {
   const s = useStore();
   const u = me(s)!;
-  const nav: { key: 'live' | 'queue'; label: string; icon: ReactNode; to: Route }[] = [
+  const nav: { key: 'live' | 'queue' | 'questions'; label: string; icon: ReactNode; to: Route }[] = [
     { key: 'live', label: 'Live proctoring', icon: <LayoutGrid size={16} />, to: { name: 'proctor-live' } },
     { key: 'queue', label: 'Review queue', icon: <ClipboardCheck size={16} />, to: { name: 'proctor-queue' } },
+    { key: 'questions', label: 'Question bank', icon: <BookOpen size={16} />, to: { name: 'proctor-questions' } },
   ];
   return (
     <div className="flex min-h-screen flex-col bg-[#f4f6f9]">

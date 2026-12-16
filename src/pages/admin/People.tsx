@@ -97,7 +97,7 @@ export function Learners() {
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" /><input id="ln-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email, ID or phone" className={inputCls + ' h-9 w-64 py-1.5 pl-9 text-sm'} /></div>
-        <select id="ln-batch" value={batch} onChange={(e) => setBatch(e.target.value)} className={inputCls + ' h-9 w-auto py-1.5 text-sm'}><option value="all">All batches</option>{batches.map((b) => <option key={b}>{b}</option>)}</select>
+        <select id="ln-batch" value={batch} onChange={(e) => setBatch(e.target.value)} className={inputCls.replace('w-full ', '') + ' h-9 w-auto py-1.5 text-sm'}><option value="all">All batches</option>{batches.map((b) => <option key={b}>{b}</option>)}</select>
         <span className="text-[13px] text-ink-500">{rows.length} learners</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => download('learners.csv', toCsv([['learner_id', 'full_name', 'email', 'phone', 'batch', 'photo'], ...rows.map((u) => [u.candidateId, u.name, u.email, u.phone ?? '', u.batch, u.photoPath ? 'yes' : ''])]))}><Download size={15} />Export</Button>

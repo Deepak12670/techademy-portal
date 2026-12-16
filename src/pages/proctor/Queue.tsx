@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { actions, attemptRisk, useStore } from '../../lib/store';
 import { ProctorShell } from '../../components/Shell';
+import { AllowResumeButton } from '../../components/AllowResume';
 import { Card, Empty, Pill, RiskBadge, SimTag, Tabs, cx, fmtDate, fmtShort, inputCls, initials } from '../../components/ui';
 import { RISK_STYLE } from '../../lib/risk';
 
@@ -32,6 +33,7 @@ export default function Queue() {
     (tab === 'all' || (tab === 'pending' ? !r.a.decision || r.a.decision.value === 'further_review' : r.a.decision && r.a.decision.value !== 'further_review')) &&
     (!q || (r.u.name + r.u.candidateId).toLowerCase().includes(q.toLowerCase())),
   );
+  const requests = rows.filter((r) => r.a.resumeRequestedAt && r.e.status === 'live');
   const pending = rows.filter((r) => !r.a.decision || r.a.decision.value === 'further_review').length;
   const examsWithAttempts = s.exams.filter((e) => rows.some((r) => r.e.id === e.id));
 
@@ -48,12 +50,29 @@ export default function Queue() {
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
               <input id="queue-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search candidate" className={inputCls + ' h-9 w-56 pl-9 py-1.5 text-sm'} />
             </div>
-            <select id="queue-exam" value={exam} onChange={(e) => setExam(e.target.value)} className={inputCls + ' h-9 w-auto py-1.5 text-sm'}>
+            <select id="queue-exam" value={exam} onChange={(e) => setExam(e.target.value)} className={inputCls.replace('w-full ', '') + ' h-9 w-auto py-1.5 text-sm'}>
               <option value="all">All exams</option>
               {examsWithAttempts.map((e) => <option key={e.id} value={e.id}>{e.code} · {e.title}</option>)}
             </select>
           </div>
         </div>
+
+        {requests.length > 0 && (
+          <Card className="mt-5 ring-amber-300" data-testid="resume-requests">
+            <div className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[14px] font-semibold text-amber-900">Learners asking to resume ({requests.length})</div>
+            <ul className="divide-y divide-ink-100">
+              {requests.map((r) => (
+                <li key={r.a.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-[13.5px]">
+                  <button className="font-semibold text-ink-900 hover:underline" onClick={() => actions.navigate({ name: 'proctor-review', attemptId: r.a.id })}>{r.u.name}</button>
+                  <span className="font-mono text-[12px] text-ink-500">{r.u.candidateId}</span>
+                  <span className="text-ink-500">{r.e.code}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-700">{r.a.resumeNote ? `“${r.a.resumeNote}”` : 'No reason given'}</span>
+                  <AllowResumeButton attempt={r.a} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <div className="mt-5 flex items-center justify-between gap-3">
           <Tabs value={tab} onChange={setTab} items={[{ value: 'pending', label: 'Awaiting decision', count: pending }, { value: 'decided', label: 'Decided', count: rows.length - pending }, { value: 'all', label: 'All', count: rows.length }]} />
@@ -86,7 +105,7 @@ export default function Queue() {
                         </div>
                       </td>
                       <td className="px-3 py-3"><div className="text-ink-800">{r.e.code}</div><div className="text-xs text-ink-500">{fmtDate(r.e.date)}</div></td>
-                      <td className="px-3 py-3 text-ink-700">{r.a.submittedAt ? fmtShort(r.a.submittedAt) : '—'}{r.a.status === 'terminated' && <Pill tone="red" className="ml-1.5">Ended</Pill>}</td>
+                      <td className="px-3 py-3 text-ink-700">{r.a.submittedAt ? fmtShort(r.a.submittedAt) : '—'}{r.a.status === 'terminated' && <Pill tone="red" className="ml-1.5">Ended</Pill>}{r.a.resumeRequestedAt && <Pill tone="amber" className="ml-1.5">Resume requested</Pill>}{r.a.gradingPending && <Pill tone="violet" className="ml-1.5">To mark</Pill>}</td>
                       <td className="px-3 py-3 font-semibold text-ink-900">{r.a.score ?? '—'}%</td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">

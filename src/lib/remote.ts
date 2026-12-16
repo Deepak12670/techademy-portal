@@ -2,7 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './backend';
 import { DEFAULT_WEIGHTS, EVENT_META } from './risk';
 import { sceneFor } from '../data/seed';
-import type { Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ProctorEvent, Question, RiskWeights, User } from './types';
+import type { AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, KeyExtra, ProctorEvent, Question, RiskWeights, User } from './types';
 import type { State } from './store';
 
 /* ------------------------------------------------------------------------ *
@@ -66,18 +66,28 @@ const fromExam = (e: Exam) => ({
 
 const toQuestion = (r: Row): Question => ({
   id: r.id, domain: r.domain, type: r.type, marks: r.marks, difficulty: r.difficulty, text: r.text, code: r.code ?? undefined, options: r.options ?? [], selectCount: r.select_count ?? undefined,
+  coding: r.coding ?? undefined, wordLimit: r.word_limit ?? undefined, createdBy: r.created_by ?? undefined,
+});
+const fromQuestion = (q: Question) => ({
+  id: q.id, domain: q.domain, type: q.type, marks: q.marks, difficulty: q.difficulty, text: q.text, code: q.code ?? null, options: q.options, select_count: q.selectCount ?? null,
+  coding: q.coding ?? null, word_limit: q.wordLimit ?? null,
 });
 
-const ATTEMPT_COLS = 'id,exam_id,learner,attempt_no,status,started_at,submitted_at,submit_reason,extra_sec,paused_ms,paused_at,question_order,current_index,marked,flagged,identity,camera,mic,face,last_activity,last_activity_at,last_seen_at,live_snap_path,live_snap_at,termination_reason';
+const ATTEMPT_COLS = 'id,exam_id,learner,attempt_no,status,started_at,submitted_at,submit_reason,extra_sec,paused_ms,paused_at,question_order,current_index,marked,flagged,identity,camera,mic,face,last_activity,last_activity_at,last_seen_at,live_snap_path,live_snap_at,termination_reason,grading_pending,resume_requested_at,resume_note,resume_pending,resume_count,tab_offset';
 /** A running attempt whose browser has not been heard from for 45 s is shown as disconnected. */
 const OFFLINE_AFTER = 45_000;
 
-function toAttempt(r: Row, x: { answers: Row[]; notes: Row[]; decisions: Row[]; scores: Map<string, number | null>; users: User[]; local?: Attempt }): Attempt {
+function toAttempt(r: Row, x: { answers: Row[]; marks: Row[]; notes: Row[]; decisions: Row[]; scores: Map<string, number | null>; users: User[]; local?: Attempt }): Attempt {
   const seen = t(r.last_seen_at);
   let status: Attempt['status'] = r.status;
   if (status === 'in_progress' && !r.paused_at && seen && Date.now() - seen > OFFLINE_AFTER) status = 'disconnected';
   const answers: Record<string, string[]> = {};
   x.answers.filter((a) => a.attempt_id === r.id).forEach((a) => (answers[a.question_id] = a.selected));
+  const marks: Record<string, AnswerMark> = {};
+  x.marks.filter((m) => m.attempt_id === r.id).forEach((m) => (marks[m.question_id] = {
+    awarded: m.awarded == null ? undefined : Number(m.awarded), feedback: m.feedback ?? undefined, by: m.marked_by ?? undefined,
+    auto: m.auto_result ? { passed: m.auto_result.passed, total: m.auto_result.total, engine: m.auto_result.engine, at: Date.parse(m.auto_result.at), detail: m.auto_result.detail } : undefined,
+  }));
   const d = x.decisions.filter((v) => v.attempt_id === r.id).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   const hue = x.users.find((u) => u.id === r.learner)?.avatarHue ?? 210;
   const base: Attempt = {
@@ -90,6 +100,8 @@ function toAttempt(r: Row, x: { answers: Row[]; notes: Row[]; decisions: Row[]; 
     decision: d ? { value: d.value as Decision, reason: d.reason, note: d.note, by: d.decided_by_name, at: t(d.at)! } : undefined,
     notes: x.notes.filter((n) => n.attempt_id === r.id).map((n) => ({ by: n.author_name, at: t(n.at)!, text: n.text })),
     terminationReason: r.termination_reason ?? undefined,
+    gradingPending: !!r.grading_pending, marks, resumeRequestedAt: t(r.resume_requested_at), resumeNote: r.resume_note ?? undefined,
+    resumePending: !!r.resume_pending, resumeCount: r.resume_count ?? 0, tabOffset: r.tab_offset ?? 0,
   };
   const l = x.local;
   if (l && myAttempt(r)) {
@@ -172,16 +184,20 @@ async function loadExams() {
 
 async function loadQuestions() {
   const qs = await all<Row>(() => db().from('questions').select('*').order('id'));
-  let key: Record<string, string[]> = {};
-  if (session.role !== 'learner') (await all<Row>(() => db().from('answer_key').select('*'))).forEach((k) => (key[k.question_id] = k.correct));
-  else key = {};
-  return { questions: qs.map(toQuestion), answerKey: key };
+  const key: Record<string, string[]> = {};
+  const keyExtra: Record<string, KeyExtra> = {};
+  if (session.role !== 'learner') (await all<Row>(() => db().from('answer_key').select('*').order('question_id'))).forEach((k) => {
+    key[k.question_id] = k.correct ?? [];
+    keyExtra[k.question_id] = { tests: k.tests ?? [], model: k.model_answer ?? undefined };
+  });
+  return { questions: qs.map(toQuestion), answerKey: key, keyExtra };
 }
 
 async function loadAttempts(users: User[]) {
-  const [rows, answers, notes, decisions, scores] = await Promise.all([
+  const [rows, answers, marks, notes, decisions, scores] = await Promise.all([
     all<Row>(() => db().from('attempts').select(ATTEMPT_COLS).order('id')),
     all<Row>(() => db().from('answers').select('attempt_id,question_id,selected').order('attempt_id')),
+    session.role === 'learner' ? Promise.resolve([] as Row[]) : db().rpc('staff_answer_marks').then(({ data }) => (data ?? []) as Row[]),
     session.role === 'learner' ? Promise.resolve([]) : all<Row>(() => db().from('notes').select('*').order('at')),
     session.role === 'learner' ? Promise.resolve([]) : all<Row>(() => db().from('decisions').select('*').order('at')),
     session.role === 'learner'
@@ -190,7 +206,7 @@ async function loadAttempts(users: User[]) {
   ]);
   await sign('snapshots', rows.flatMap((r) => [r.live_snap_path, r.identity?.path]));
   const local = learnerExtra(host.get());
-  return Object.fromEntries(rows.map((r) => [r.id, toAttempt(r, { answers, notes, decisions, scores, users, local: local[r.id] })]));
+  return Object.fromEntries(rows.map((r) => [r.id, toAttempt(r, { answers, marks, notes, decisions, scores, users, local: local[r.id] })]));
 }
 
 async function loadEvents(attempts: Record<string, Attempt>) {
@@ -264,8 +280,8 @@ export const refreshTable = refresh;
 export function startLive() {
   stopLive();
   channel = db().channel('portal');
-  for (const table of ['attempts', 'events', 'messages', 'exams', 'notes', 'decisions']) {
-    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh(table));
+  for (const table of ['attempts', 'events', 'messages', 'exams', 'notes', 'decisions', 'questions']) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh(table === 'questions' ? 'exams' : table));
   }
   channel.subscribe((status) => { live = status === 'SUBSCRIBED'; });
   // Realtime carries changes within a second. The poll is a safety net (and keeps "disconnected" status current).
@@ -405,11 +421,56 @@ export const remote = {
     await run(db().from('exams').update({ results_released: released }).eq('id', examId), 'Not saved', ['exams']);
     fire(db().from('audit').insert({ action: released ? 'results.release' : 'results.withdraw', target: examId, actor: session.userId }));
   },
-  async saveQuestion(q: Question, key: string[]) {
-    const row = { id: q.id, domain: q.domain, type: q.type, marks: q.marks, difficulty: q.difficulty, text: q.text, code: q.code ?? null, options: q.options, select_count: q.selectCount ?? null };
-    if (await run(db().from('questions').upsert(row), 'Question not saved') === undefined) return;
-    await run(db().from('answer_key').upsert({ question_id: q.id, correct: key }), 'Answer key not saved', ['exams']);
-    fire(db().from('audit').insert({ action: 'question.save', target: q.id, actor: session.userId }));
+  /** Questions and their keys, in batches of 200. Resolves with an error message, or null. */
+  async saveQuestions(items: { question: Question; key: string[]; extra?: KeyExtra }[]): Promise<string | null> {
+    for (let i = 0; i < items.length; i += 200) {
+      const part = items.slice(i, i + 200);
+      const q = await db().from('questions').upsert(part.map((x) => fromQuestion(x.question)));
+      if (q.error) return q.error.message.includes('row-level security') ? 'You can only change questions you added yourself.' : q.error.message;
+      const k = await db().from('answer_key').upsert(part.map((x) => ({ question_id: x.question.id, correct: x.key, tests: x.extra?.tests ?? [], model_answer: x.extra?.model ?? null })));
+      if (k.error) return k.error.message;
+    }
+    fire(db().from('audit').insert({ action: items.length === 1 ? 'question.save' : 'question.import', target: items.length === 1 ? items[0].question.id : `${items.length} questions`, actor: session.userId }));
+    refresh('exams');
+    return null;
+  },
+  async deleteQuestion(id: string): Promise<string | null> {
+    const { error, count } = await db().from('questions').delete({ count: 'exact' }).eq('id', id);
+    refresh('exams');
+    return error ? error.message : count ? null : 'You can only delete questions you added yourself.';
+  },
+  async addQuestionsToExam(examId: string, ids: string[]): Promise<string | null> {
+    const { error } = await db().rpc('add_questions_to_exam', { p_exam: examId, p_ids: ids });
+    refresh('exams');
+    return error?.message ?? null;
+  },
+  async markAnswer(attemptId: string, qid: string, awarded: number, feedback: string): Promise<string | null> {
+    const { error } = await db().rpc('mark_answer', { p_attempt: attemptId, p_question: qid, p_awarded: awarded, p_feedback: feedback });
+    refresh('attempts');
+    return error?.message ?? null;
+  },
+  async requestResume(attemptId: string, note: string): Promise<string | null> {
+    const { error } = await db().rpc('request_resume', { p_attempt: attemptId, p_note: note });
+    refresh('attempts'); refresh('messages');
+    return error?.message ?? null;
+  },
+  async allowResume(attemptId: string, extraMin: number, resetTabs: boolean): Promise<string | null> {
+    const { error } = await db().rpc('allow_resume', { p_attempt: attemptId, p_extra_min: extraMin, p_reset_tabs: resetTabs });
+    refresh('attempts'); refresh('messages');
+    return error?.message ?? null;
+  },
+  async resumeAttempt(attemptId: string): Promise<string | null> {
+    const { error } = await db().rpc('resume_attempt', { p_attempt: attemptId });
+    refresh('attempts');
+    return error?.message ?? null;
+  },
+  /** A server function of this portal (/api/...), called with the user's own session; returns the status too. */
+  async callApi(path: string, body: unknown): Promise<{ status: number; data: unknown }> {
+    const { data: s } = await db().auth.getSession();
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` }, body: JSON.stringify(body) });
+      return { status: res.status, data: await res.json().catch(() => ({})) };
+    } catch (e) { return { status: 0, data: { error: (e as Error).message } }; }
   },
   setWeights: (w: RiskWeights) => run(db().from('settings').update({ weights: w }).eq('id', 1), 'Settings not saved'),
 

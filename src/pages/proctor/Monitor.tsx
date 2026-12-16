@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { actions, attemptRisk, examOf, me, remainingSec, toast, useStore, userOf } from '../../lib/store';
 import { EVENT_META } from '../../lib/risk';
 import { ProctorShell } from '../../components/Shell';
+import { AllowResumeButton } from '../../components/AllowResume';
 import { Button, Card, CardHeader, Empty, Field, Modal, Pill, RiskBadge, SeverityBadge, SimTag, ago, cx, fmtTime, hms, inputCls } from '../../components/ui';
 import { CandidateFeed, MessageModal, QuickReplies } from '../../components/proctor';
 import { SimFeed } from '../../components/SimFeed';
@@ -47,7 +48,10 @@ export default function Monitor({ attemptId }: { attemptId: string }) {
           {a.flagged && <Pill tone="red"><Flag size={11} />Flagged</Pill>}
           {a.pausedAt && <Pill tone="blue"><PauseCircle size={11} />Timer paused</Pill>}
           {!a.live && <SimTag />}
+          {a.resumePending && <Pill tone="green">Resume allowed · waiting for learner</Pill>}
+          {a.resumeRequestedAt && <Pill tone="amber">Resume requested{a.resumeNote ? `: ${a.resumeNote}` : ''}</Pill>}
           <span className="ml-auto text-[13px] text-ink-500">{exam.title}</span>
+          {canEnd && <AllowResumeButton attempt={a} />}
         </div>
 
         <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

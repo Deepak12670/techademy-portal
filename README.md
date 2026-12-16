@@ -30,14 +30,14 @@ npm run typecheck      # app + server functions
 ### 1. Supabase (database, sign-in, storage)
 
 1. Create a project at supabase.com. From **Project Settings → API** copy the **Project URL**, the **anon public** key and the **service_role** key.
-2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste `supabase/migrations/20261216000000_techademy.sql` into **SQL Editor** and run it. It creates the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
+2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the two files in `supabase/migrations/` into **SQL Editor** and run them, oldest first: `20261216000000_techademy.sql`, then `20261217000000_formats_coding_resume.sql` (question formats, coding, marking, resume). They create the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
 3. **Authentication → Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (accounts are made by the admin only). Leave "Confirm email" as it is: admin-made accounts are created already confirmed, so no email is ever sent.
 4. **Authentication → Rate Limits**: raise *sign-ups and sign-ins* (default 30 per 5 minutes **per IP address**). A classroom behind one internet connection counts as one IP, so set it above the size of your largest batch, e.g. 300.
 5. Optional: **Authentication → Policies** (passwords): minimum length 8.
 
 ### 2. Dummy data
 
-Easiest: open `supabase/seed.sql`, paste it into **Supabase → SQL Editor** and click **Run** (after the migration). No Node needed.
+Easiest: open `supabase/seed.sql`, paste it into **Supabase → SQL Editor** and click **Run** (after both migrations). No Node needed.
 
 Or, on your own computer (never in the browser), with the keys in `.env.local` (copy `.env.example`):
 
@@ -45,7 +45,7 @@ Or, on your own computer (never in the browser), with the keys in `.env.local` (
 npm run seed
 ```
 
-This creates 1 admin, 2 proctors, 16 dummy learners, the question bank and 6 exams (EX-2412 is live today for batch CC-2026-B4). It prints the temporary passwords; each account must choose its own at first sign-in. It is safe to run again.
+This creates 1 admin, 2 proctors, 16 dummy learners, the question bank and 7 exams (EX-2412, and EX-2440 *PRG-P01* with every question format including coding, are live today for batch CC-2026-B4). It prints the temporary passwords; each account must choose its own at first sign-in. It is safe to run again.
 
 ### 3. GitHub
 
@@ -62,6 +62,8 @@ Push this repository. `.env*` files are git-ignored; only `.env.example` (placeh
    | `VITE_SUPABASE_ANON_KEY` | anon public key | browser (safe: RLS protects every table) |
    | `SUPABASE_SERVICE_ROLE_KEY` | service_role key | server functions only, **never** prefixed `VITE_` |
    | `CRON_SECRET` | a long random string | protects the daily clean-up job |
+   | `JUDGE0_URL` | optional, e.g. `https://judge0-ce.p.rapidapi.com` | the code runner (see *Coding questions*) |
+   | `JUDGE0_KEY` | optional: RapidAPI key, or the `X-Auth-Token` of your own Judge0 | server functions only |
 
 3. Deploy. Then in Supabase **Authentication → URL Configuration** set *Site URL* to the Vercel address.
 4. The cron in `vercel.json` calls `/api/cron/purge-snapshots` every day at 03:17 UTC (allowed on the Hobby plan). Vercel sends `Authorization: Bearer $CRON_SECRET`; other callers get 401.
@@ -73,9 +75,28 @@ Push this repository. `.env*` files are git-ignored; only `.env.example` (placeh
 | `POST /api/admin/learners` | admin | Create learner accounts (email + password, confirmed, no email sent) or update existing ones; up to 200 per call. Used by the CSV upload |
 | `POST /api/admin/staff` | admin | Create a proctor or administrator |
 | `POST /api/admin/password` | admin | Set a temporary password (replaces reset emails); the user must change it at next sign-in |
+| `POST /api/code/run` | learner (own running attempt) or staff | Run code on the code runner: a learner against the question's sample tests or their own input; staff against given tests |
+| `POST /api/code/grade` | learner (own submitted attempt) or staff | Run coding answers against the hidden tests and store the marks (marks × passed ÷ total). Learners never see hidden tests |
 | `GET /api/cron/purge-snapshots` | Vercel Cron | Delete snapshots older than 30 days from Storage and the database; close attempts whose time ran out |
 
 Each admin endpoint checks the caller's Supabase access token and that the caller is an admin.
+
+## Questions, coding and marking
+
+**Formats:** single choice, multiple choice, true/false, fill in the blank (accepted answers, capitals and spaces ignored), numeric (value ± tolerance), descriptive (optional word limit and model answer; marked by a proctor) and coding.
+
+**Question bank** (Admin → Questions, and Proctor → *Question bank*): add or edit questions of every format, or **Upload questions** from a CSV (Excel / Google Sheets) or JSON file, with a preview that lists the problems in each row before anything is saved. Download the templates from the upload window. CSV columns: `type, topic, difficulty, marks, question, option_a … option_f, answer, tolerance, word_limit, model_answer, languages, starter_code, sample_input, sample_output, test_inputs, test_outputs`. Several correct answers are separated with `|` (`A|C`); several tests in one cell with a line holding only `---`. Proctors edit and delete only their own questions, and add questions to the exams they proctor before those go live; admins can do everything.
+
+**Coding:** the learner chooses the language (38 languages; a question may allow only some), writes in a black editor next to the white problem statement, and presses **Run** to check the sample tests or their own input. After submit, the answer is run against the hidden tests and gets marks × passed ÷ total. A proctor can re-run the hidden tests or override the marks.
+
+- With `JUDGE0_URL` set (Judge0 CE on RapidAPI, or your own Judge0 server), every language runs there. Learners' code never runs on the portal's servers.
+- Without it, JavaScript and Python run in the learner's browser (a sandboxed worker; Python via Pyodide), and answers in other languages are marked by a proctor.
+
+**Marking:** objective questions are marked by the database. Descriptive and coding answers are marked in the proctor's review page (*Answers & marking*); until then the score is shown as provisional and results are not shown to the learner.
+
+## Resuming a stopped exam
+
+If an exam stops by mistake (power cut, crash, auto-submit, ended by a proctor), the learner presses **Ask to resume** on their result page and can say what happened. The request appears in the proctor's review queue and review page. The proctor presses **Allow resume** and can add extra minutes and reset the tab-switch count. The learner then continues from the question where they stopped with all their answers; the timer stays frozen until they press **Resume exam**, then runs from the time that was left. Only while the exam is live. Every step is in the audit log.
 
 ## The learner record
 
@@ -123,7 +144,7 @@ Detector events are signals, not proof. The risk score (0–100, configurable we
 
 - **Tables:** `learners`, `staff`, `questions`, `answer_key` (staff only), `exams`, `exam_proctors`, `attempts`, `answers`, `consents`, `events`, `snapshots`, `notes`, `decisions` (append-only), `messages`, `settings`, `audit`.
 - **Row level security on every table.** Learners see only themselves, their own attempts, the exams of their batch and the questions of a paper they have started; they cannot read the answer key or their score before results are released. Proctors see the exams they are assigned to; admins see everything. The anon role sees nothing.
-- **Functions (SECURITY DEFINER, database clock):** `record_consent`, `start_attempt`, `save_answer` (rejected after time is up), `submit_attempt` / server-side grading, `log_event` (tab-switch auto-submit), `update_attempt_state` (heartbeat, position, devices), `register_snapshot`, `auto_reply`, `mark_read`, `review_events`, `proctor_action` (pause, extra time, flag, identity, end exam), `record_decision`, `close_expired_attempts`, `my_results`, `staff_scores`, `password_changed`.
+- **Functions (SECURITY DEFINER, database clock):** `record_consent`, `start_attempt`, `save_answer` (rejected after time is up), `submit_attempt` / server-side grading, `log_event` (tab-switch auto-submit), `update_attempt_state` (heartbeat, position, devices), `register_snapshot`, `auto_reply`, `mark_read`, `review_events`, `proctor_action` (pause, extra time, flag, identity, end exam), `record_decision`, `close_expired_attempts`, `my_results`, `staff_scores`, `password_changed`; and (part 2) `mark_answer`, `set_code_result` (service only), `request_resume`, `allow_resume`, `resume_attempt`, `add_questions_to_exam`.
 - **Storage:** `snapshots/<attempt>/…` (the learner may only write into their own running attempt; proctors of that exam may read) and `learner-photos/<user>.jpg` (admin writes; staff and the learner read).
 
 ## Known limits

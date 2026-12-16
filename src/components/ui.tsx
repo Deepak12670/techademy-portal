@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, animate, useMotionValue, useTransform } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { RISK_STYLE, SEVERITY_STYLE } from '../lib/risk';
 import type { RiskLevel, Severity } from '../lib/types';
 import { useStore } from '../lib/store';
@@ -32,8 +32,8 @@ export function Button({ variant = 'primary', size = 'md', className, children, 
   );
 }
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx('rounded-xl bg-white ring-1 ring-ink-200/80 shadow-card', className)}>{children}</div>;
+export function Card({ className, children, ...p }: { className?: string; children: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+  return <div {...p} className={cx('rounded-xl bg-white ring-1 ring-ink-200/80 shadow-card', className)}>{children}</div>;
 }
 
 export function CardHeader({ title, sub, right, icon }: { title: ReactNode; sub?: ReactNode; right?: ReactNode; icon?: ReactNode }) {

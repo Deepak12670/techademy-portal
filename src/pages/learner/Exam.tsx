@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, BellRing, Bookmark, BookmarkCheck, Camera, CameraOff, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FlaskConical,
-  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, ScanFace, Send, Wifi, WifiOff,
+  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { actions, eventsOf, examOf, getState, remainingSec, useStore, userOf, toast } from '../../lib/store';
+import { actions, examOf, getState, remainingSec, tabCountOf, useStore, userOf, toast } from '../../lib/store';
+import { isAnswered, TYPE_LABEL } from '../../../shared/grading';
+import CodingPane from './CodingPane';
 import { answerLearnerMessage } from '../../lib/aiProctor';
 import { AUTO_REPLY_MS } from '../../lib/replies';
 import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
@@ -48,7 +50,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const [warning, setWarning] = useState<{ text: string; type: EventType; title?: string; strong?: boolean } | null>(null);
   const [confirmAck, setConfirmAck] = useState(false);
   const tabLimit = exam.rules.tabSwitchLimit;
-  const tabCount = s.events.filter((e) => e.attemptId === attemptId && e.type === 'tab_switch').length;
+  const tabCount = tabCountOf(attemptId, s);
   const [savedAt, setSavedAt] = useState<number>(Date.now());
   const [chatOpen, setChatOpen] = useState(true);
   const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
@@ -87,7 +89,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       // Every tab switch is counted and the learner is told how many remain before the exam submits itself.
       const limit = examOf(getState().attempts[attemptId]).rules.tabSwitchLimit;
       const show = (n: number, lim: number) => setWarning(tabWarning(n, lim));
-      show(eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length, limit);
+      show(tabCountOf(attemptId), limit);
       void done.then((r) => { if (r.tabSwitches) show(r.tabSwitches, r.limit); });
       chime();
       return;
@@ -157,11 +159,12 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     let keyNoticeAt = 0;
     const keys = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-      const clip = mod && ['c', 'v', 'x', 'a'].includes(k);
+      const t = e.target as HTMLElement | null;
+      const typing = !!t?.closest?.('[data-allow-typing]'); // an answer box or the code editor
+      const clip = mod && (['c', 'v', 'x'].includes(k) || (k === 'a' && !typing));
       const other = (mod && ['p', 's', 'u', 'f', 'r'].includes(k)) || k === 'f12' || k === 'f5' || (mod && e.shiftKey && ['i', 'j', 'c'].includes(k)) || k === 'printscreen';
       if (clip || other) { e.preventDefault(); e.stopPropagation(); log('copy_paste'); return; }
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('[data-chat-compose]')) return; // typing a message to the proctor
+      if (t?.closest?.('[data-chat-compose]') || typing) return; // typing a message to the proctor, an answer or code
       if (k === 'enter') {
         if (t?.closest?.('button, [role=dialog]')) return; // Enter presses the focused button
         e.preventDefault();
@@ -171,7 +174,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       e.preventDefault(); e.stopPropagation();
       if (Date.now() - keyNoticeAt > 4000 && !['shift', 'control', 'alt', 'meta'].includes(k)) {
         keyNoticeAt = Date.now();
-        toast({ tone: 'info', title: 'Keyboard is disabled during the exam', body: 'Use the mouse to choose answers. Enter moves to the next question. You can type in “Ask the proctor”.' });
+        toast({ tone: 'info', title: 'Keyboard is disabled here', body: 'Use the mouse to choose answers. Enter moves to the next question. You can type in answer boxes, the code editor and “Ask the proctor”.' });
       }
     };
     const leave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -237,17 +240,21 @@ export default function Exam({ attemptId }: { attemptId: string }) {
 
   /* ------------------------- answers --------------------------- */
   const sel = a.answers[q.id] ?? [];
+  const single = q.type === 'single' || q.type === 'truefalse';
+  const choice = single || q.type === 'multi';
   const choose = (opt: string) => {
     if (!active) return;
     let next: string[];
-    if (q.type === 'single') next = [opt];
+    if (single) next = [opt];
     else next = sel.includes(opt) ? sel.filter((x) => x !== opt) : [...sel, opt].slice(-(q.selectCount ?? 2));
     actions.saveAnswer(attemptId, q.id, next.sort());
     setSavedAt(Date.now());
   };
   const go = (i: number) => actions.setIndex(attemptId, Math.max(0, Math.min(order.length - 1, i)));
   nextRef.current = () => (idx < order.length - 1 ? go(idx + 1) : setConfirm(true));
-  const answeredCount = order.filter((id) => (a.answers[id]?.length ?? 0) > 0).length;
+  const done = (id: string) => isAnswered(qmap[id]?.type ?? 'single', a.answers[id]);
+  const saveText = (v: string[]) => { actions.saveAnswer(attemptId, q.id, v); setSavedAt(Date.now()); };
+  const answeredCount = order.filter(done).length;
   const markedCount = a.marked.length;
 
   const toggleFs = async () => {
@@ -301,31 +308,56 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-5 py-3.5">
             <h2 className="text-[15px] font-semibold text-ink-900">Question {idx + 1} <span className="font-normal text-ink-400">of {order.length}</span></h2>
             <Pill tone="blue">{q.domain}</Pill>
+            <Pill tone={q.type === 'coding' ? 'violet' : 'slate'}>{TYPE_LABEL[q.type]}</Pill>
             <Pill>{q.marks} marks</Pill>
             {q.type === 'multi' && <Pill tone="amber">Select {q.selectCount ?? 2}</Pill>}
             <span className="ml-auto flex items-center gap-1.5 text-xs text-ink-500"><CheckCircle2 size={13} className="text-emerald-600" />All answers saved · {fmtShort(savedAt)}</span>
           </div>
 
           <AnimatePresence mode="wait">
+            {q.type === 'coding' ? (
+            <motion.div key={q.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 scrollbar-thin xl:flex-row xl:overflow-hidden">
+              {/* coding platform: the question on white, the editor on black */}
+              <div className="min-h-0 shrink-0 overflow-y-auto rounded-xl bg-white p-4 ring-1 ring-ink-200 scrollbar-thin xl:w-[40%]" data-testid="coding-question">
+                <p className="select-none whitespace-pre-line text-[15px] leading-relaxed text-ink-900">{q.text}</p>
+                {q.code && <CodeBlock lang={q.code.lang} body={q.code.body} />}
+                {(q.coding?.samples ?? []).map((t, i) => (
+                  <div key={i} className="mt-4">
+                    <p className="text-[12.5px] font-semibold text-ink-700">Sample {i + 1}</p>
+                    <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                      <div><p className="text-[11px] uppercase tracking-wide text-ink-500">Input</p><pre className="mt-0.5 select-none overflow-x-auto whitespace-pre-wrap rounded-lg bg-ink-50 px-3 py-2 font-mono text-[13px] text-ink-900 ring-1 ring-ink-200">{t.input || ' '}</pre></div>
+                      <div><p className="text-[11px] uppercase tracking-wide text-ink-500">Output</p><pre className="mt-0.5 select-none overflow-x-auto whitespace-pre-wrap rounded-lg bg-ink-50 px-3 py-2 font-mono text-[13px] text-ink-900 ring-1 ring-ink-200">{t.output || ' '}</pre></div>
+                    </div>
+                  </div>
+                ))}
+                <p className="mt-4 rounded-lg bg-ink-50 px-3 py-2 text-[12.5px] text-ink-600 ring-1 ring-ink-100">Read from standard input and print to standard output. <b>Run</b> checks the samples; after you submit, hidden tests decide the marks (partial marks for each test passed).</p>
+              </div>
+              <CodingPane key={q.id} attemptId={attemptId} q={q} saved={a.answers[q.id]} active={active} onSave={(lang, code) => saveText([lang, code])} />
+            </motion.div>
+            ) : (
             <motion.div key={q.id} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.16 }} className="min-h-0 flex-1 overflow-y-auto px-5 py-5 scrollbar-thin sm:px-7">
-              <p className="max-w-3xl select-none text-[16px] leading-relaxed text-ink-900">{q.text}</p>
+              <p className="max-w-3xl select-none whitespace-pre-line text-[16px] leading-relaxed text-ink-900">{q.text}</p>
               {q.code && <CodeBlock lang={q.code.lang} body={q.code.body} />}
-              <p className="mt-6 text-[13px] font-medium text-ink-500">{q.type === 'single' ? 'Choose one answer.' : `Choose ${q.selectCount ?? 2} answers.`}</p>
-              <div className="mt-2.5 max-w-3xl space-y-2.5" role={q.type === 'single' ? 'radiogroup' : 'group'}>
+              {!choice && <TextAnswer key={q.id} q={q} value={sel[0] ?? ''} active={active} onSave={(v) => saveText(v.trim() ? [v] : [])} />}
+              {choice && <>
+              <p className="mt-6 text-[13px] font-medium text-ink-500">{q.type === 'truefalse' ? 'Choose True or False.' : single ? 'Choose one answer.' : `Choose ${q.selectCount ?? 2} answers.`}</p>
+              <div className="mt-2.5 max-w-3xl space-y-2.5" role={single ? 'radiogroup' : 'group'}>
                 {q.options.map((o) => {
                   const on = sel.includes(o.id);
                   return (
-                    <button key={o.id} id={`opt-${o.id}`} onClick={() => choose(o.id)} role={q.type === 'single' ? 'radio' : 'checkbox'} aria-checked={on} disabled={!active}
+                    <button key={o.id} id={`opt-${o.id}`} onClick={() => choose(o.id)} role={single ? 'radio' : 'checkbox'} aria-checked={on} disabled={!active}
                       className={cx('group flex w-full items-start gap-3.5 rounded-xl px-4 py-3.5 text-left ring-1 transition-all', on ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50 hover:ring-ink-300')}>
-                      <span className={cx('mt-0.5 grid h-5 w-5 shrink-0 place-items-center border-2 transition', q.type === 'single' ? 'rounded-full' : 'rounded-[5px]', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300 bg-white group-hover:border-ink-400')}>
-                        {on && (q.type === 'single' ? <span className="h-2 w-2 rounded-full bg-white" /> : <svg width="11" height="11" viewBox="0 0 12 12"><path d="m2 6 3 3 5-6" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" /></svg>)}
+                      <span className={cx('mt-0.5 grid h-5 w-5 shrink-0 place-items-center border-2 transition', single ? 'rounded-full' : 'rounded-[5px]', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300 bg-white group-hover:border-ink-400')}>
+                        {on && (single ? <span className="h-2 w-2 rounded-full bg-white" /> : <svg width="11" height="11" viewBox="0 0 12 12"><path d="m2 6 3 3 5-6" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" /></svg>)}
                       </span>
-                      <span className="flex-1 select-none text-[15px] leading-snug text-ink-800"><b className="mr-2 font-semibold text-ink-500">{o.id}.</b>{o.text}</span>
+                      <span className="flex-1 select-none text-[15px] leading-snug text-ink-800">{q.type !== 'truefalse' && <b className="mr-2 font-semibold text-ink-500">{o.id}.</b>}{o.text}</span>
                     </button>
                   );
                 })}
               </div>
+              </>}
             </motion.div>
+            )}
           </AnimatePresence>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 bg-ink-50/50 px-4 py-3 sm:px-5">
@@ -367,7 +399,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
             <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold text-ink-900">Question navigator</h3><span className="text-xs text-ink-500">{answeredCount}/{order.length} answered</span></div>
             <div className="mt-3 grid grid-cols-6 gap-1.5 sm:grid-cols-10 lg:grid-cols-6">
               {order.map((id, i) => {
-                const ans = (a.answers[id]?.length ?? 0) > 0, mk = a.marked.includes(id), cur = i === idx;
+                const ans = done(id), mk = a.marked.includes(id), cur = i === idx;
                 return (
                   <button key={id} onClick={() => go(i)} aria-label={`Question ${i + 1}${ans ? ', answered' : ''}${mk ? ', marked' : ''}`}
                     className={cx('relative h-8 rounded-md text-[13px] font-semibold transition', ans ? 'bg-brand-600 text-white hover:bg-brand-700' : 'bg-ink-100 text-ink-600 hover:bg-ink-200', cur && 'ring-2 ring-navy-900 ring-offset-1')}>
@@ -433,7 +465,8 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       )}
 
       {/* paused / offline overlays */}
-      {(a.pausedAt || !online) && (
+      {a.resumePending && online && <ResumeGate attemptId={attemptId} index={idx} total={order.length} left={liveRemaining} answered={answeredCount} />}
+      {((a.pausedAt && !a.resumePending) || !online) && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-navy-950/70 p-4 backdrop-blur-sm">
           <div className="max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
             {a.pausedAt ? <PauseCircle className="mx-auto text-brand-600" size={36} /> : <WifiOff className="mx-auto text-red-500" size={36} />}
@@ -450,10 +483,10 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           <Stat n={order.length - answeredCount} l="Unanswered" c={order.length - answeredCount ? 'text-red-600' : 'text-ink-900'} />
           <Stat n={markedCount} l="Marked for review" c="text-amber-600" />
         </div>
-        {order.some((id) => !(a.answers[id]?.length)) && (
+        {order.some((id) => !done(id)) && (
           <div className="mt-4">
             <p className="text-[13px] font-medium text-ink-700">Not answered: click a number to go back to it</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">{order.map((id, i) => !(a.answers[id]?.length) && <button key={id} onClick={() => { setConfirm(false); setConfirmAck(false); go(i); }} className="h-7 min-w-7 rounded-md bg-red-50 px-1.5 text-[12.5px] font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">{i + 1}</button>)}</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">{order.map((id, i) => !done(id) && <button key={id} onClick={() => { setConfirm(false); setConfirmAck(false); go(i); }} className="h-7 min-w-7 rounded-md bg-red-50 px-1.5 text-[12.5px] font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">{i + 1}</button>)}</div>
           </div>
         )}
         {markedCount > 0 && (
@@ -468,6 +501,66 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           <span className="text-[14px] text-ink-700">I have finished. I understand that I <b>cannot change my answers</b> after submitting.</span>
         </label>
       </Modal>
+    </div>
+  );
+}
+
+/** Typed answers: fill in the blank, numeric, descriptive. Saved 700 ms after the learner stops typing, and on leaving the question. */
+function TextAnswer({ q, value, active, onSave }: { q: Question; value: string; active: boolean; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const timer = useRef<number>();
+  const last = useRef(value);
+  const save = (x: string) => { window.clearTimeout(timer.current); if (x !== last.current) { last.current = x; onSave(x); } };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const vRef = useRef(v);
+  vRef.current = v;
+  useEffect(() => () => saveRef.current(vRef.current), []);
+  const change = (x: string) => { setV(x); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => save(x), 700); };
+  const words = v.trim() ? v.trim().split(/\s+/).length : 0;
+  const badNumber = q.type === 'numeric' && v.trim() !== '' && !/^-?\d+(\.\d+)?$/.test(v.trim());
+  const base = 'w-full rounded-xl bg-white px-4 text-[15px] text-ink-900 outline-none ring-1 ring-ink-300 transition focus:ring-2 focus:ring-brand-500 disabled:bg-ink-50';
+  return (
+    <div className="mt-6 max-w-3xl" data-allow-typing>
+      <p className="mb-2 text-[13px] font-medium text-ink-500">{q.type === 'fill' ? 'Type the missing word or phrase.' : q.type === 'numeric' ? 'Type a number (for example 42 or -3.5).' : 'Write your answer. Your proctor marks it.'}</p>
+      {q.type === 'descriptive' ? (
+        <>
+          <textarea id="answer-text" value={v} onChange={(e) => change(e.target.value)} onBlur={() => save(v)} disabled={!active} rows={12} spellCheck
+            placeholder="Write your answer here…" className={base + ' resize-y py-3 leading-relaxed'} />
+          <p className={cx('mt-1.5 text-right text-[12.5px]', q.wordLimit && words > q.wordLimit ? 'font-semibold text-red-600' : 'text-ink-500')}>{words} word{words === 1 ? '' : 's'}{q.wordLimit ? ` of ${q.wordLimit}` : ''}</p>
+        </>
+      ) : (
+        <>
+          <input id="answer-text" value={v} onChange={(e) => change(e.target.value)} onBlur={() => save(v)} disabled={!active} maxLength={q.type === 'numeric' ? 40 : 300}
+            inputMode={q.type === 'numeric' ? 'decimal' : 'text'} autoComplete="off" spellCheck={false} placeholder={q.type === 'numeric' ? 'Your number' : 'Your answer'}
+            className={cx(base, 'h-12', q.type === 'numeric' && 'max-w-xs font-mono', badNumber && 'ring-2 ring-red-400')} />
+          {badNumber && <p className="mt-1.5 text-[12.5px] font-medium text-red-600">Enter digits only, with an optional minus sign and decimal point.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** After a proctor allows a resume: the time is frozen until the learner presses Resume. */
+function ResumeGate({ attemptId, index, total, left, answered }: { attemptId: string; index: number; total: number; left: number; answered: number }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch { /* the full-screen gate asks again */ }
+    const err = await actions.resumeAttempt(attemptId);
+    setBusy(false);
+    if (err) toast({ tone: 'danger', title: 'Could not resume', body: err });
+  };
+  return (
+    <div className="fixed inset-0 z-[46] grid place-items-center bg-navy-950/85 p-4 backdrop-blur-md">
+      <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl" data-testid="resume-gate">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600"><PlayCircle size={30} /></div>
+        <p className="mt-3 text-lg font-semibold text-ink-900">Your proctor allowed you to continue</p>
+        <p className="mt-1 text-sm text-ink-500">You carry on from question {index + 1} of {total}, with your {answered} saved answer{answered === 1 ? '' : 's'}. The timer is stopped until you press Resume.</p>
+        <p className="mt-3 font-mono text-[15px] font-semibold text-ink-800">Time left {hms(left)}</p>
+        <Button id="resume-exam" size="lg" className="mt-5 w-full" disabled={busy} onClick={go}><PlayCircle size={17} />{busy ? 'Resuming…' : 'Resume exam'}</Button>
+        <p className="mt-3 text-[12px] text-ink-500">The exam opens in full screen with your camera on, as before.</p>
+      </motion.div>
     </div>
   );
 }
@@ -518,7 +611,7 @@ function CodeBlock({ lang, body }: { lang: string; body: string }) {
     <div className="mt-5 max-w-3xl overflow-hidden rounded-xl bg-[#0f1729] ring-1 ring-navy-700">
       <div className="flex items-center gap-2 border-b border-white/5 px-4 py-2 text-[11.5px] text-slate-400">
         <span className="flex gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /><span className="h-2.5 w-2.5 rounded-full bg-slate-600" /></span>
-        <span className="ml-2 font-mono">{lang === 'python' ? 'handler.py' : 'snippet.json'}</span><span className="ml-auto">read-only</span>
+        <span className="ml-2 font-mono">{lang === 'python' ? 'snippet.py' : lang === 'json' ? 'snippet.json' : `snippet · ${lang}`}</span><span className="ml-auto">read-only</span>
       </div>
       <pre className="overflow-x-auto py-3 font-mono text-[13px] leading-6 text-slate-200 scrollbar-thin scrollbar-dark select-none">
         {lines.map((l, i) => (

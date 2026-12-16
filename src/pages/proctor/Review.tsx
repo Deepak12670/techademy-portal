@@ -7,6 +7,8 @@ import type { Decision, EventType, ProctorEvent } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Card, CardHeader, Counter, Empty, Field, Modal, Pill, RiskBadge, SeverityBadge, SimTag, cx, fmtTime, hms, inputCls } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
+import { AllowResumeButton, canResume } from '../../components/AllowResume';
+import { AnswersCard } from './Answers';
 
 const SEV_DOT = { critical: 'bg-red-600', high: 'bg-orange-500', medium: 'bg-amber-400', low: 'bg-slate-400' } as const;
 
@@ -69,7 +71,7 @@ export default function Review({ attemptId }: { attemptId: string }) {
   };
 
   const tiles = [
-    { label: 'Exam score', value: <><Counter value={a.score ?? 0} />%</>, sub: pass ? `Pass (≥ ${exam.passMark}%)` : `Below pass mark ${exam.passMark}%`, icon: <Trophy size={16} />, tone: pass ? 'text-emerald-600' : 'text-ink-500' },
+    { label: 'Exam score', value: <><Counter value={a.score ?? 0} />%</>, sub: a.status === 'in_progress' ? 'Exam in progress' : a.gradingPending ? 'Provisional: answers to mark' : pass ? `Pass (≥ ${exam.passMark}%)` : `Below pass mark ${exam.passMark}%`, icon: <Trophy size={16} />, tone: a.gradingPending ? 'text-amber-600' : pass ? 'text-emerald-600' : 'text-ink-500' },
     { label: 'Risk score', value: <Counter value={risk.score} />, sub: RISK_STYLE[risk.level].label + ' risk', icon: <Gauge size={16} />, tone: RISK_STYLE[risk.level].text },
     { label: 'Flagged events', value: <Counter value={evs.length} />, sub: `${unreviewed} not reviewed`, icon: <Flag size={16} />, tone: unreviewed ? 'text-orange-600' : 'text-emerald-600' },
     { label: 'Time taken', value: hms(Math.max(0, taken)), sub: `of ${exam.durationMin} min`, icon: <Clock size={16} />, tone: 'text-ink-500' },
@@ -98,6 +100,8 @@ export default function Review({ attemptId }: { attemptId: string }) {
               <p className="mt-0.5 truncate text-[13px] text-slate-400">{exam.title} · {exam.code} · Attempt #{a.attemptNo} · {new Date(start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p>
             </div>
             <div className="flex items-center gap-2">
+              {a.resumePending && <Pill tone="green">Resume allowed · waiting for learner</Pill>}
+              {a.resumeRequestedAt && !a.resumePending && <Pill tone="amber">Resume requested</Pill>}
               <RiskBadge level={risk.level} score={risk.score} pulse />
               {a.decision && <Pill tone={a.decision.value === 'cleared' ? 'green' : a.decision.value === 'malpractice' ? 'red' : 'amber'}>{DECISIONS.find((d) => d.v === a.decision!.value)!.label}</Pill>}
             </div>
@@ -112,6 +116,19 @@ export default function Review({ attemptId }: { attemptId: string }) {
             ))}
           </div>
         </Card>
+
+        {canResume(a, exam.status === 'live') && (
+          <div className={cx('mt-3 flex flex-wrap items-center gap-3 rounded-xl px-4 py-3 text-[14px] ring-1', a.resumeRequestedAt ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-white text-ink-700 ring-ink-200')} data-testid="resume-bar">
+            <p className="min-w-0 flex-1">
+              {a.resumeRequestedAt
+                ? <><b>{u.name} asked to resume</b> at {fmtTime(a.resumeRequestedAt)}{a.resumeNote ? `: “${a.resumeNote}”` : '.'}</>
+                : <>The exam stopped{a.status === 'terminated' ? ' (ended by a proctor)' : a.lastActivity.startsWith('Auto-submitted') ? ' (auto-submitted)' : ''}. If it stopped by mistake, you can let {u.name} continue from where they stopped.</>}
+            </p>
+            <AllowResumeButton attempt={a} />
+          </div>
+        )}
+
+        <AnswersCard attempt={a} />
 
         {/* timeline */}
         <Card className="mt-5">

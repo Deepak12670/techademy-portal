@@ -14,19 +14,50 @@ export interface User {
   mustChangePassword?: boolean; // set when an admin sets the password; cleared when the user sets their own
 }
 
-export type QType = 'single' | 'multi';
+/**
+ * Question formats:
+ *  single, multi, truefalse: choose option(s); graded automatically
+ *  fill: a short typed answer, compared with the accepted answers (case and spacing ignored)
+ *  numeric: a number, correct within a tolerance
+ *  descriptive: a written answer, marked by a proctor
+ *  coding: a program; run against hidden test cases by the code runner (or marked by a proctor)
+ * The learner's answer is always a string array: option ids, or [text], or [language, code] for coding.
+ */
+export type QType = 'single' | 'multi' | 'truefalse' | 'fill' | 'numeric' | 'descriptive' | 'coding';
+
+export interface TestCase { input: string; output: string }
+
+export interface CodingSpec {
+  languages: string[]; // language ids the learner may use (empty = every language)
+  starter?: Record<string, string>; // optional starter code per language id
+  samples: TestCase[]; // shown to the learner; "Run" checks against these
+}
 
 /** Question as the exam client sees it: no correct answer. */
 export interface Question {
   id: string;
-  domain: 'EC2' | 'S3' | 'IAM' | 'VPC' | 'Lambda' | 'CloudWatch' | 'RDS' | 'ELB';
+  domain: string; // topic, e.g. "EC2" or "Arrays"
   type: QType;
   marks: number;
   difficulty: 'Easy' | 'Medium' | 'Hard';
   text: string;
-  code?: { lang: string; body: string };
-  options: { id: string; text: string }[];
+  code?: { lang: string; body: string }; // a read-only snippet shown with the question
+  options: { id: string; text: string }[]; // single / multi / truefalse
   selectCount?: number; // for multi
+  coding?: CodingSpec;
+  wordLimit?: number; // descriptive
+  createdBy?: string;
+}
+
+/** What only staff (and the grader) see: hidden tests and the model answer. */
+export interface KeyExtra { tests?: TestCase[]; model?: string }
+
+/** Marks for one answer: set by automatic grading, the code runner or a proctor. */
+export interface AnswerMark {
+  awarded?: number; // undefined = not marked yet
+  feedback?: string;
+  by?: string;
+  auto?: { passed: number; total: number; engine: string; at: number; detail?: { status: string; time?: number }[] };
 }
 
 export type ExamStatus = 'draft' | 'scheduled' | 'live' | 'closed';
@@ -129,6 +160,17 @@ export interface Attempt {
   decision?: { value: Decision; note: string; reason: string; by: string; at: number };
   notes: { by: string; at: number; text: string }[];
   terminationReason?: string;
+  /** descriptive / coding answers still waiting for marks (the score is provisional) */
+  gradingPending?: boolean;
+  marks?: Record<string, AnswerMark>;
+  /** the learner asked to continue after the exam stopped */
+  resumeRequestedAt?: number;
+  resumeNote?: string;
+  /** a proctor allowed the learner to continue; the time is frozen until they press Resume */
+  resumePending?: boolean;
+  resumeCount?: number;
+  /** tab switches before the last "reset tab-switch count" (not counted against the limit) */
+  tabOffset?: number;
 }
 
 export interface ChatMessage {

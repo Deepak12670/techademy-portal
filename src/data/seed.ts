@@ -1,6 +1,14 @@
-import type { Attempt, AuditEntry, ChatMessage, EventType, Exam, ProctorEvent, Question, User } from '../lib/types';
-import { QUESTIONS } from './questions';
-import { ANSWER_KEY } from './answerKey';
+import type { Attempt, AuditEntry, ChatMessage, EventType, Exam, KeyExtra, Question, ProctorEvent, User } from '../lib/types';
+import { QUESTIONS as CLOUD_QUESTIONS } from './questions';
+import { ANSWER_KEY as CLOUD_KEY } from './answerKey';
+import MIXED from './mixed.json';
+
+/** The mixed-format practice exam: every question format, including two coding questions. */
+type MixedQ = Question & { key?: string[]; tests?: { input: string; output: string }[]; model?: string };
+const MIXED_QS = MIXED.questions as unknown as MixedQ[];
+const QUESTIONS: Question[] = [...CLOUD_QUESTIONS, ...MIXED_QS.map(({ key: _k, tests: _t, model: _m, ...q }) => q as Question)];
+const ANSWER_KEY: Record<string, string[]> = { ...CLOUD_KEY, ...Object.fromEntries(MIXED_QS.map((q) => [q.id, q.key ?? []])) };
+const KEY_EXTRA: Record<string, KeyExtra> = Object.fromEntries(MIXED_QS.filter((q) => q.tests || q.model).map((q) => [q.id, { tests: q.tests, model: q.model }]));
 import { EVENT_META } from '../lib/risk';
 
 /** Small deterministic PRNG so the demo looks the same on every load. */
@@ -44,6 +52,8 @@ export interface SeedState {
   users: User[];
   questions: Question[];
   answerKey: Record<string, string[]>;
+  /** hidden test cases and model answers (staff only) */
+  keyExtra: Record<string, KeyExtra>;
   exams: Exam[];
   attempts: Record<string, Attempt>;
   events: ProctorEvent[];
@@ -91,7 +101,7 @@ export function buildSeed(now = Date.now()): SeedState {
   const hhmm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
   const liveExamStartedAt = now - 14 * 60_000;
-  const allIds = QUESTIONS.map((q) => q.id);
+  const allIds = CLOUD_QUESTIONS.map((q) => q.id);
   const exams: Exam[] = [
     {
       id: 'EX-2412', code: 'SAA-P01', title: 'Techademy Cloud Solutions Architect – Associate (Practice)', batch: 'CC-2026-B4', date: ymd(today),
@@ -122,6 +132,10 @@ export function buildSeed(now = Date.now()): SeedState {
       id: 'EX-2431', code: 'SOA-M01', title: 'Techademy Cloud SysOps Mock Assessment', batch: 'CC-2026-B5', date: addDays(11),
       windowStart: '09:30', windowEnd: '12:30', durationMin: 90, questionIds: [], shuffle: true,
       rules: { ...defaultRules }, status: 'draft', proctorIds: [], resultsReleased: false, passMark: 70,
+    },
+    {
+      ...(({ dayOffset: _d, ...e }) => e)(MIXED.exam), status: 'live', date: ymd(today), questionIds: MIXED_QS.map((q) => q.id),
+      rules: { ...defaultRules, ...MIXED.exam.rules }, proctorIds: ['u-jordan', 'u-mira'], resultsReleased: false,
     },
   ];
 
@@ -195,6 +209,7 @@ export function buildSeed(now = Date.now()): SeedState {
     questionOrder: [], currentIndex: 0, answers: {}, marked: [], flagged: false, identity: { status: 'not_checked', simulated: true },
     camera: 'off', mic: 'off', face: 'unknown', lastActivity: 'Not started', lastActivityAt: now, hue: 210, live: true, notes: [],
   };
+  attempts['AT-EX-2440-CC-10001'] = { ...attempts['AT-EX-2412-CC-10001'], id: 'AT-EX-2440-CC-10001', examId: 'EX-2440' };
 
   // ---- Closed exam: completed attempts with decisions (for review + reports)
   const past = exams[1];
@@ -246,7 +261,7 @@ export function buildSeed(now = Date.now()): SeedState {
     { id: 'a3', at: liveExamStartedAt + 60_000, actor: 'Jordan Lee', role: 'proctor', action: 'announcement.send', target: 'EX-2412' },
   ];
 
-  return { users, questions: QUESTIONS, answerKey: { ...ANSWER_KEY }, exams, attempts, events, messages, audit, profiles, liveExamStartedAt };
+  return { users, questions: QUESTIONS, answerKey: { ...ANSWER_KEY }, keyExtra: { ...KEY_EXTRA }, exams, attempts, events, messages, audit, profiles, liveExamStartedAt };
 }
 
 export function sameSet(a: string[] | undefined, b: string[] | undefined) {

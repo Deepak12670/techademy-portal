@@ -1,0 +1,32 @@
+{
+  "exam": {
+    "id": "EX-2440", "code": "PRG-P01", "title": "Techademy Programming Fundamentals – Mixed Formats (Practice)", "batch": "CC-2026-B4",
+    "windowStart": "00:00", "windowEnd": "23:59", "durationMin": 60, "shuffle": false, "status": "live", "passMark": 60, "dayOffset": 0,
+    "rules": { "webcam": true, "microphone": true, "fullscreen": true, "tabSwitchLimit": 5, "snapshotSeconds": 150, "noiseThreshold": 45, "lookAwaySeconds": 6 }
+  },
+  "questions": [
+    { "id": "M01", "domain": "Python", "type": "truefalse", "marks": 1, "difficulty": "Easy", "text": "In Python, a list can be changed after it is created (it is mutable).",
+      "options": [{ "id": "T", "text": "True" }, { "id": "F", "text": "False" }], "key": ["T"] },
+    { "id": "M02", "domain": "Python", "type": "single", "marks": 2, "difficulty": "Medium", "text": "What does this code print?",
+      "code": { "lang": "python", "body": "x = [1, 2, 3]\ny = x\ny.append(4)\nprint(len(x))" },
+      "options": [{ "id": "A", "text": "3" }, { "id": "B", "text": "4" }, { "id": "C", "text": "An error" }, { "id": "D", "text": "None" }], "key": ["B"] },
+    { "id": "M03", "domain": "Data structures", "type": "multi", "marks": 2, "difficulty": "Medium", "selectCount": 2,
+      "text": "Which TWO data structures find an item in O(1) time on average?",
+      "options": [{ "id": "A", "text": "Hash map (dictionary)" }, { "id": "B", "text": "Linked list" }, { "id": "C", "text": "Hash set" }, { "id": "D", "text": "Sorted array" }], "key": ["A", "C"] },
+    { "id": "M04", "domain": "SQL", "type": "fill", "marks": 2, "difficulty": "Easy", "options": [],
+      "text": "The SQL keyword that removes duplicate rows from a query result is ____.", "key": ["DISTINCT", "SELECT DISTINCT"] },
+    { "id": "M05", "domain": "Number systems", "type": "numeric", "marks": 2, "difficulty": "Easy", "options": [],
+      "text": "What is the binary number 101101 in decimal?", "key": ["45", "0"] },
+    { "id": "M06", "domain": "Operating systems", "type": "descriptive", "marks": 5, "difficulty": "Medium", "options": [], "wordLimit": 150,
+      "text": "Explain the difference between a process and a thread. Give one situation where you would choose each.",
+      "model": "A process has its own memory space; threads share the memory of their process. Separate processes isolate failures (e.g. each browser tab); threads suit shared-memory work that must be fast to start (e.g. a web server handling requests)." },
+    { "id": "M07", "domain": "Arrays", "type": "coding", "marks": 10, "difficulty": "Easy", "options": [],
+      "text": "Read N on the first line and N integers on the second line. Print the sum of the even numbers. If there are none, print 0.",
+      "coding": { "languages": [], "samples": [{ "input": "5\n1 2 3 4 5", "output": "6" }, { "input": "3\n1 3 5", "output": "0" }] },
+      "tests": [{ "input": "1\n7", "output": "0" }, { "input": "6\n2 4 6 8 10 12", "output": "42" }, { "input": "4\n-2 -3 -4 5", "output": "-6" }, { "input": "5\n100 1 1 1 2", "output": "102" }] },
+    { "id": "M08", "domain": "Strings", "type": "coding", "marks": 10, "difficulty": "Medium", "options": [],
+      "text": "Read one line of text. Print its words in reverse order, separated by single spaces.",
+      "coding": { "languages": [], "samples": [{ "input": "the quick brown fox", "output": "fox brown quick the" }] },
+      "tests": [{ "input": "hello", "output": "hello" }, { "input": "a b c", "output": "c b a" }, { "input": "  spaced   out  words ", "output": "words out spaced" }] }
+  ]
+}

@@ -179,7 +179,7 @@ function Tile({ r, total, now, onMsg }: { r: Row; total: number; now: number; on
         <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2">
           <RiskBadge level={risk.level} score={risk.score} pulse />
           <span className="flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur">
-            {done ? 'Submitted' : a.status === 'disconnected' ? <><WifiOff size={10} />Offline</> : <><span className="h-1.5 w-1.5 rounded-full bg-red-500" />{a.liveSnapAt ? ago(a.liveSnapAt, now) : 'LIVE'}</>}
+            {a.resumePending ? 'Resume allowed' : done ? (a.resumeRequestedAt ? 'Wants to resume' : 'Submitted') : a.status === 'disconnected' ? <><WifiOff size={10} />Offline</> : <><span className="h-1.5 w-1.5 rounded-full bg-red-500" />{a.liveSnapAt ? ago(a.liveSnapAt, now) : 'LIVE'}</>}
           </span>
         </div>
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-5 text-[11px] font-medium text-white">

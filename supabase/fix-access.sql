@@ -21,4 +21,13 @@ revoke all on all tables in schema public from anon;
 revoke execute on all functions in schema public from anon;
 
 
+-- if part 2 (20261217000000_formats_coding_resume.sql) is installed: marks stay hidden from learners
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'answers' and column_name = 'awarded') then
+    revoke select on answers from anon, authenticated;
+    grant select (attempt_id, question_id, selected, saved_at) on answers to authenticated;
+    revoke insert, update, delete on attempts, answers, events, consents, snapshots, decisions from anon, authenticated;
+  end if;
+end $$;
+
 select 'access fixed' as result;

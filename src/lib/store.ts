@@ -1,8 +1,10 @@
 import { AUTO_REPLY_MS, SIM_QUESTIONS, answerFor } from './replies';
 import { useSyncExternalStore } from 'react';
 import type {
-  Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
+  AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, KeyExtra, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
 } from './types';
+import { codingMarks, isAnswered, objectiveCorrect, outputsMatch } from '../../shared/grading';
+import { browserCanRun, runInBrowser } from './runner';
 import { buildSeed, sameSet, sceneFor, shuffle, rng, type SeedState } from '../data/seed';
 import { DEFAULT_WEIGHTS, EVENT_META, riskLevel, riskScore } from './risk';
 import { BACKEND_MODE } from './backend';
@@ -33,6 +35,7 @@ export type Route =
   | { name: 'proctor-monitor'; attemptId: string }
   | { name: 'proctor-queue' }
   | { name: 'proctor-review'; attemptId: string }
+  | { name: 'proctor-questions' }
   | { name: 'admin'; tab: AdminTab };
 
 export type AdminTab = 'overview' | 'exams' | 'questions' | 'learners' | 'proctors' | 'reports' | 'settings' | 'audit';
@@ -50,16 +53,18 @@ export interface State extends SeedState {
   demoPasswords: Record<string, string>;
   /** supabase mode: first load after sign-in still running */
   loading?: boolean;
+  /** demo only: when each shared collection / attempt last changed in this tab, so tabs keep the newest copy */
+  revs?: Record<string, number>;
 }
 
 /** Demo accounts all start with this password. */
 export const DEMO_PASSWORD = 'Demo@2026';
 
-const KEY = 'techademy-demo-v2'; // bump when the seed changes so saved demos pick it up
+const KEY = 'techademy-demo-v3'; // bump when the seed changes so saved demos pick it up
 const TAB = Math.random().toString(36).slice(2);
 
 const emptyState = (): State => ({
-  users: [], questions: [], answerKey: {}, exams: [], attempts: {}, events: [], messages: [], audit: [], profiles: {}, liveExamStartedAt: 0,
+  users: [], questions: [], answerKey: {}, keyExtra: {}, exams: [], attempts: {}, events: [], messages: [], audit: [], profiles: {}, liveExamStartedAt: 0,
   weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now(), demoPasswords: {},
 });
 
@@ -103,8 +108,19 @@ function persist() {
   }, 250);
 }
 
+const SYNCED = ['exams', 'users', 'questions', 'answerKey', 'keyExtra', 'weights', 'demoPasswords'] as const;
 function set(fn: (s: State) => Partial<State>) {
-  state = { ...state, ...fn(state) };
+  const prev = state;
+  const p = fn(state);
+  state = { ...state, ...p };
+  if (!REMOTE) {
+    // stamp what changed, for the cross-tab merge below
+    const now = Date.now();
+    let revs = state.revs;
+    for (const k of SYNCED) if (k in p && p[k] !== prev[k]) revs = { ...revs, [k]: now };
+    if (p.attempts && p.attempts !== prev.attempts) for (const [id, a] of Object.entries(p.attempts)) if (a !== prev.attempts[id]) revs = { ...revs, ['a:' + id]: now };
+    if (revs !== state.revs) state.revs = revs;
+  }
   listeners.forEach((l) => l());
   persist();
 }
@@ -126,13 +142,17 @@ if (!REMOTE) try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return;
     const remote = JSON.parse(raw) as State;
+    const mineRev = state.revs ?? {}, theirRev = remote.revs ?? {};
+    const newer = (k: string) => (theirRev[k] ?? 0) >= (mineRev[k] ?? 0);
+    const revs = { ...mineRev };
     const attempts = { ...state.attempts };
     for (const [k, v] of Object.entries(remote.attempts)) {
-      const mine = attempts[k];
-      if (!mine || (v.lastActivityAt ?? 0) >= (mine.lastActivityAt ?? 0) || v.live) attempts[k] = v;
+      if (!attempts[k] || newer('a:' + k)) { attempts[k] = v; if (theirRev['a:' + k]) revs['a:' + k] = theirRev['a:' + k]; }
     }
+    const shared: Partial<State> = {};
+    for (const k of SYNCED) if (newer(k)) { (shared as Record<string, unknown>)[k] = remote[k]; if (theirRev[k]) revs[k] = theirRev[k]; }
     state = {
-      ...state, attempts, exams: remote.exams, users: remote.users, questions: remote.questions, weights: remote.weights,
+      ...state, ...shared, attempts, revs,
       events: mergeById(state.events, remote.events), messages: mergeById(state.messages, remote.messages), audit: mergeById(state.audit, remote.audit),
     };
     listeners.forEach((l) => l());
@@ -179,14 +199,45 @@ function patchAttempt(id: string, p: Partial<Attempt> | ((a: Attempt) => Partial
   });
 }
 
-function grade(a: Attempt, s: State) {
-  let got = 0, total = 0;
-  for (const q of a.questionOrder) {
-    const m = s.questions.find((x) => x.id === q)?.marks ?? 1;
+/**
+ * Demo grading (the portal grades in SQL with the same rules): objective questions are marked here;
+ * descriptive and coding answers use their stored marks, and leave the score provisional until marked.
+ */
+function grade(a: Attempt, s: State): { score: number; pending: boolean; marks: Record<string, AnswerMark> } {
+  let got = 0, total = 0, pending = false;
+  const marks: Record<string, AnswerMark> = { ...(a.marks ?? {}) };
+  for (const qid of a.questionOrder) {
+    const q = s.questions.find((x) => x.id === qid);
+    const m = q?.marks ?? 1;
     total += m;
-    if (sameSet(a.answers[q], s.answerKey[q])) got += m;
+    const sel = a.answers[qid];
+    const ok = q ? objectiveCorrect(q, s.answerKey[qid], sel) : sameSet(sel, s.answerKey[qid]);
+    if (ok === null) {
+      if (isAnswered(q!.type, sel)) { const aw = marks[qid]?.awarded; if (aw == null) pending = true; else got += Math.min(aw, m); }
+    } else if (sel) { marks[qid] = { ...marks[qid], awarded: ok ? m : 0 }; if (ok) got += m; }
   }
-  return total ? Math.round((got / total) * 100) : 0;
+  return { score: total ? Math.round((got / total) * 100) : 0, pending, marks };
+}
+export const tabCountOf = (attemptId: string, s: State = state) => eventsOf(attemptId, s).filter((e) => e.type === 'tab_switch').length - (s.attempts[attemptId]?.tabOffset ?? 0);
+
+/** One run of a program against one input (and, for tests, the expected output). */
+export interface TestResult { input: string; expected: string | null; stdout: string; stderr: string; status: string; statusText?: string; timeMs?: number; passed: boolean | null }
+export interface CodeRun { engine?: 'judge0' | 'browser'; results?: TestResult[]; error?: string }
+/** Is a code runner (Judge0) configured on the server? Learned from the first run. */
+let runner: 'unknown' | 'judge0' | 'none' = REMOTE ? 'unknown' : 'none';
+export const codeRunner = () => runner;
+/** Does the attempt have a coding answer to run against the hidden tests? */
+export const hasCoding = (a: Attempt, s: State = state) => a.questionOrder.some((id) => s.questions.find((q) => q.id === id)?.type === 'coding' && !!a.answers[id]?.[1]?.trim());
+
+async function runLocally(language: string, code: string, tests: { input: string; output: string | null }[]): Promise<CodeRun> {
+  const results: TestResult[] = [];
+  for (const t of tests) {
+    const r = await runInBrowser(language, code, t.input);
+    if (r.status === 'unavailable') return { error: r.stderr };
+    results.push({ input: t.input, expected: t.output, stdout: r.stdout, stderr: r.stderr, status: r.status, timeMs: r.timeMs, passed: t.output == null ? null : r.status === 'ok' && outputsMatch(r.stdout, t.output) });
+    if (r.status === 'timeout') break;
+  }
+  return { engine: 'browser', results };
 }
 
 /* ------------------------------- actions -------------------------------- */
@@ -273,7 +324,7 @@ export const actions = {
     if (a.status !== 'in_progress' || a.pausedAt) return;
     if (remainingSec(a, examOf(a)) <= 0) return;
     const idx = a.questionOrder.indexOf(qid);
-    patchAttempt(attemptId, (x) => ({ answers: { ...x.answers, [qid]: opts }, lastActivity: `Answering question ${idx + 1}`, lastActivityAt: Date.now() }));
+    patchAttempt(attemptId, (x) => ({ answers: { ...x.answers, [qid]: opts }, marks: x.marks?.[qid] ? Object.fromEntries(Object.entries(x.marks).filter(([k]) => k !== qid)) : x.marks, lastActivity: `Answering question ${idx + 1}`, lastActivityAt: Date.now() }));
     if (REMOTE) void Remote.remote.saveAnswer(attemptId, qid, opts);
   },
   setIndex(attemptId: string, i: number) {
@@ -297,17 +348,18 @@ export const actions = {
       // the database grades and closes the attempt; the screen moves on at once
       patchAttempt(attemptId, { status: reason === 'proctor' ? 'terminated' : 'submitted', submittedAt: Date.now(), lastActivity: 'Exam submitted', lastActivityAt: Date.now() });
       if (reason === 'proctor') void Remote.remote.proctorAction(attemptId, 'terminate', undefined, detail);
-      else if (reason === 'learner' || reason === 'timeout') void Remote.remote.submit(attemptId, reason);
+      else if (reason === 'learner' || reason === 'timeout') void Remote.remote.submit(attemptId, reason).then(() => { if (hasCoding(a)) void actions.gradeCoding(attemptId); });
       return;
     }
     set((s) => {
-      const score = grade(a, s);
+      const g = grade(a, s);
       const terminated = reason === 'proctor';
       return {
-        attempts: { ...s.attempts, [attemptId]: { ...a, status: terminated ? 'terminated' : 'submitted', submittedAt: Date.now(), score, pausedAt: undefined, terminationReason: detail, lastActivity: terminated ? 'Ended by proctor' : reason === 'timeout' ? 'Auto-submitted (time up)' : reason === 'auto_rules' ? 'Auto-submitted (rules)' : 'Exam submitted', lastActivityAt: Date.now() } },
+        attempts: { ...s.attempts, [attemptId]: { ...a, status: terminated ? 'terminated' : 'submitted', submittedAt: Date.now(), score: g.score, gradingPending: g.pending, marks: g.marks, resumePending: false, pausedMs: a.pausedMs + (a.pausedAt ? Date.now() - a.pausedAt : 0), pausedAt: undefined, terminationReason: detail, lastActivity: terminated ? 'Ended by proctor' : reason === 'timeout' ? 'Auto-submitted (time up)' : reason === 'auto_rules' ? 'Auto-submitted (rules)' : 'Exam submitted', lastActivityAt: Date.now() } },
         audit: [...s.audit, audit(terminated ? 'attempt.terminate' : 'attempt.submit', attemptId, detail ?? reason)],
       };
     });
+    void actions.gradeCoding(attemptId);
   },
 
   /**
@@ -334,10 +386,10 @@ export const actions = {
 
     // exam rule: auto-submit after N tab switches
     const exam = examOf(a);
-    const n = eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length;
+    const n = tabCountOf(attemptId);
     let autoSubmitted = false;
     if (type === 'tab_switch' && exam.rules.tabSwitchLimit > 0) {
-      if (n >= exam.rules.tabSwitchLimit && a.status === 'in_progress') { actions.submitAttempt(attemptId, 'auto_rules', `${n} tab switches (limit ${exam.rules.tabSwitchLimit})`); autoSubmitted = true; }
+      if (n >= exam.rules.tabSwitchLimit && a.status === 'in_progress' && !a.pausedAt) { actions.submitAttempt(attemptId, 'auto_rules', `${n} tab switches (limit ${exam.rules.tabSwitchLimit})`); autoSubmitted = true; }
     }
     return { tabSwitches: n, limit: exam.rules.tabSwitchLimit, autoSubmitted };
   },
@@ -412,6 +464,7 @@ export const actions = {
     set((s) => ({ audit: [...s.audit, audit('note.add', attemptId)] }));
   },
   pause(attemptId: string, on: boolean) {
+    if (state.attempts[attemptId]?.resumePending) return;
     if (REMOTE) void Remote.remote.proctorAction(attemptId, on ? 'pause' : 'resume');
     patchAttempt(attemptId, (a) => on ? { pausedAt: Date.now(), lastActivity: 'Timer paused by proctor' } : { pausedAt: undefined, pausedMs: a.pausedMs + (a.pausedAt ? Date.now() - a.pausedAt : 0), lastActivity: 'Timer resumed' });
     set((s) => ({ audit: [...s.audit, audit(on ? 'attempt.pause' : 'attempt.resume_timer', attemptId)] }));
@@ -442,12 +495,152 @@ export const actions = {
     if (REMOTE) void Remote.remote.releaseResults(examId, released);
     set((s) => ({ exams: s.exams.map((x) => (x.id === examId ? { ...x, resultsReleased: released } : x)), audit: [...s.audit, audit(released ? 'results.release' : 'results.withdraw', examId)] }));
   },
-  saveQuestion(q: Question, key: string[]) {
-    if (REMOTE) void Remote.remote.saveQuestion(q, key);
-    set((s) => ({
-      questions: s.questions.some((x) => x.id === q.id) ? s.questions.map((x) => (x.id === q.id ? q : x)) : [...s.questions, q],
-      answerKey: { ...s.answerKey, [q.id]: key }, audit: [...s.audit, audit('question.save', q.id)],
+  /** Saves questions of any format with their key (and hidden tests / model answer). Resolves with an error message, or null. */
+  async saveQuestions(list: { question: Question; key: string[]; extra?: KeyExtra }[]): Promise<string | null> {
+    const u = me();
+    const items = list.map((x) => ({ ...x, question: { ...x.question, createdBy: x.question.createdBy ?? u?.id } }));
+    if (REMOTE) { const err = await Remote.remote.saveQuestions(items); if (err) return err; }
+    set((s) => {
+      const byId = new Map(s.questions.map((q) => [q.id, q]));
+      items.forEach((x) => byId.set(x.question.id, x.question));
+      return {
+        questions: [...byId.values()],
+        answerKey: { ...s.answerKey, ...Object.fromEntries(items.map((x) => [x.question.id, x.key])) },
+        keyExtra: { ...s.keyExtra, ...Object.fromEntries(items.map((x) => [x.question.id, x.extra ?? {}])) },
+        audit: [...s.audit, audit(items.length === 1 ? 'question.save' : 'question.import', items.length === 1 ? items[0].question.id : `${items.length} questions`)],
+      };
+    });
+    return null;
+  },
+  saveQuestion(q: Question, key: string[], extra?: KeyExtra) { return actions.saveQuestions([{ question: q, key, extra }]); },
+  async deleteQuestion(id: string): Promise<string | null> {
+    if (state.exams.some((e) => e.questionIds.includes(id))) return 'This question is used in an exam. Remove it from the exam first.';
+    if (REMOTE) { const err = await Remote.remote.deleteQuestion(id); if (err) return err; }
+    set((s) => ({ questions: s.questions.filter((q) => q.id !== id), audit: [...s.audit, audit('question.delete', id)] }));
+    return null;
+  },
+  /** Proctors add questions to an exam they proctor (before it goes live); admins to any exam. */
+  async addQuestionsToExam(examId: string, ids: string[]): Promise<string | null> {
+    const e = state.exams.find((x) => x.id === examId);
+    if (!e) return 'No such exam.';
+    if (e.status !== 'draft' && e.status !== 'scheduled') return 'Questions can only be added before the exam goes live.';
+    if (REMOTE) { const err = await Remote.remote.addQuestionsToExam(examId, ids); if (err) return err; }
+    set((s) => ({ exams: s.exams.map((x) => (x.id === examId ? { ...x, questionIds: [...x.questionIds, ...ids.filter((i) => !x.questionIds.includes(i))] } : x)), audit: [...s.audit, audit('exam.add_questions', examId, `${ids.length} question(s)`)] }));
+    return null;
+  },
+
+  /**
+   * Runs code: during the exam against the question's sample tests (or the learner's own input); for staff
+   * against given tests. Uses the code runner (Judge0) when the server has one; otherwise JavaScript and
+   * Python run in this browser, and other languages cannot run.
+   */
+  async runCode(o: { attemptId?: string; question?: Question; language: string; code: string; stdin?: string; tests?: { input: string; output: string }[] }): Promise<CodeRun> {
+    if (REMOTE && runner !== 'none') {
+      const r = await Remote.remote.callApi('/api/code/run', { attemptId: o.attemptId, questionId: o.question?.id, language: o.language, code: o.code, stdin: o.stdin, tests: o.tests });
+      if (r.status === 501) runner = 'none';
+      else if (r.status === 200) { runner = 'judge0'; return { engine: 'judge0', results: (r.data as { results: TestResult[] }).results }; }
+      else return { error: (r.data as { error?: string })?.error ?? `The code runner answered ${r.status}.` };
+    }
+    if (!browserCanRun(o.language)) return { error: 'This portal has no code runner set up, so only JavaScript and Python can run here (in your browser). Your code in this language is still saved, and your proctor marks it.' };
+    const tests = o.stdin != null ? [{ input: o.stdin, output: null }] : (o.tests ?? o.question?.coding?.samples ?? []);
+    return runLocally(o.language, o.code, tests.length ? tests : [{ input: '', output: null }]);
+  },
+
+  /** After submit: run each coding answer against the hidden tests and store the marks (share of tests passed). */
+  async gradeCoding(attemptId: string, force = false): Promise<string | null> {
+    if (REMOTE) {
+      const r = await Remote.remote.callApi('/api/code/grade', { attemptId, force });
+      if (r.status === 501) { runner = 'none'; return 'No code runner is set up, so coding answers are marked by a proctor.'; }
+      Remote.refreshTable('attempts');
+      return r.status === 200 ? null : ((r.data as { error?: string })?.error ?? 'Grading failed.');
+    }
+    const a = state.attempts[attemptId];
+    if (!a || (a.status !== 'submitted' && a.status !== 'terminated')) return null;
+    for (const qid of a.questionOrder) {
+      const q = state.questions.find((x) => x.id === qid);
+      const [lang, code] = a.answers[qid] ?? [];
+      const tests = state.keyExtra[qid]?.tests ?? [];
+      if (q?.type !== 'coding' || !code?.trim() || !tests.length || (a.marks?.[qid]?.auto && !force) || a.marks?.[qid]?.by) continue;
+      if (!browserCanRun(lang)) continue; // marked by a proctor
+      const run = await runLocally(lang, code, tests);
+      if (!run.results) continue;
+      const passed = run.results.filter((x) => x.passed).length;
+      const mark: AnswerMark = { awarded: codingMarks(q.marks, passed, tests.length), auto: { passed, total: tests.length, engine: 'browser', at: Date.now(), detail: run.results.map((x) => ({ status: x.passed ? 'passed' : x.status === 'ok' ? 'wrong answer' : x.status, time: x.timeMs })) } };
+      set((s) => {
+        const cur = s.attempts[attemptId];
+        const next = { ...cur, marks: { ...cur.marks, [qid]: mark } };
+        const g = grade(next, s);
+        return { attempts: { ...s.attempts, [attemptId]: { ...next, score: g.score, gradingPending: g.pending, marks: g.marks } } };
+      });
+    }
+    return null;
+  },
+
+  /** A proctor marks a descriptive or coding answer. */
+  async markAnswer(attemptId: string, qid: string, awarded: number, feedback: string): Promise<string | null> {
+    const a = state.attempts[attemptId];
+    const q = state.questions.find((x) => x.id === qid);
+    if (!a || !q) return 'Not found.';
+    if (!(awarded >= 0 && awarded <= q.marks)) return `Marks must be between 0 and ${q.marks}.`;
+    if (REMOTE) { const err = await Remote.remote.markAnswer(attemptId, qid, awarded, feedback); if (err) return err; return null; }
+    const by = me()?.name ?? 'Proctor';
+    set((s) => {
+      const cur = s.attempts[attemptId];
+      const next = { ...cur, marks: { ...cur.marks, [qid]: { ...cur.marks?.[qid], awarded, feedback: feedback.trim() || undefined, by } } };
+      const g = grade(next, s);
+      return { attempts: { ...s.attempts, [attemptId]: { ...next, score: g.score, gradingPending: g.pending, marks: g.marks } }, audit: [...s.audit, audit('answer.mark', attemptId, `${qid}: ${awarded}/${q.marks}`)] };
+    });
+    return null;
+  },
+
+  /* --------------------------- resume after a stop --------------------------- */
+  /** The learner asks their proctor to let them continue (after a submit, auto-submit, time-out or ending). */
+  async requestResume(attemptId: string, note: string): Promise<string | null> {
+    const a = state.attempts[attemptId];
+    if (!a) return 'Not found.';
+    patchAttempt(attemptId, { resumeRequestedAt: Date.now(), resumeNote: note.trim() || undefined });
+    if (REMOTE) return Remote.remote.requestResume(attemptId, note);
+    const u = me();
+    actions.sendMessage({ examId: a.examId, attemptId, from: 'learner', fromName: u?.name ?? 'Learner', kind: 'message', text: 'Request to resume my exam' + (note.trim() ? ': ' + note.trim() : '.') });
+    set((s) => ({ audit: [...s.audit, audit('attempt.resume_request', attemptId, note)] }));
+    return null;
+  },
+  /** Time left when the attempt stopped (seconds). */
+  timeLeftAtStop(a: Attempt) {
+    const exam = examOf(a);
+    if (!a.startedAt) return exam.durationMin * 60;
+    return Math.round(exam.durationMin * 60 + a.extraSec - ((a.submittedAt ?? Date.now()) - a.startedAt - a.pausedMs) / 1000);
+  },
+  /**
+   * A proctor lets the learner continue where they stopped: same answers and question, the time that was left
+   * (plus extra minutes). The clock stays frozen until the learner presses "Resume exam".
+   */
+  async allowResume(attemptId: string, extraMin: number, resetTabs: boolean): Promise<string | null> {
+    const a = state.attempts[attemptId];
+    if (!a) return 'Not found.';
+    if (a.status !== 'submitted' && a.status !== 'terminated') return 'The exam is still running, so there is nothing to resume.';
+    if (examOf(a).status !== 'live') return 'The exam is not open. Set it to live before letting the learner continue.';
+    if (actions.timeLeftAtStop(a) + extraMin * 60 < 60) return 'No time was left when the exam stopped. Add extra time to let the learner continue.';
+    if (REMOTE) { const err = await Remote.remote.allowResume(attemptId, extraMin, resetTabs); if (err) return err; return null; }
+    const now = Date.now();
+    patchAttempt(attemptId, (x) => ({
+      status: 'in_progress', resumePending: true, pausedAt: x.submittedAt ?? now, submittedAt: undefined, score: undefined, gradingPending: false, terminationReason: undefined,
+      extraSec: x.extraSec + extraMin * 60, tabOffset: resetTabs ? eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length : x.tabOffset, resumeCount: (x.resumeCount ?? 0) + 1,
+      resumeRequestedAt: undefined, resumeNote: undefined, lastActivity: 'Resume allowed by proctor', lastActivityAt: now,
     }));
+    actions.sendMessage({ examId: a.examId, attemptId, from: 'proctor', fromName: me()?.name ?? 'Proctor', kind: 'message', text: 'You can continue your exam from where you stopped. Press "Resume exam" when you are ready; your timer starts again then.' + (extraMin > 0 ? ` ${extraMin} extra minutes were added.` : '') + (resetTabs ? ' Your tab-switch count was reset.' : '') });
+    set((s) => ({ audit: [...s.audit, audit('attempt.resume_allowed', attemptId, [extraMin > 0 && `+${extraMin} min`, resetTabs && 'tab count reset'].filter(Boolean).join('; '))] }));
+    return null;
+  },
+  /** The learner presses "Resume exam": the clock starts again from where it stopped. */
+  async resumeAttempt(attemptId: string): Promise<string | null> {
+    const a = state.attempts[attemptId];
+    if (!a?.resumePending) return null;
+    const now = Date.now();
+    patchAttempt(attemptId, (x) => ({ pausedMs: x.pausedMs + (x.pausedAt ? now - x.pausedAt : 0), pausedAt: undefined, resumePending: false, lastActivity: 'Resumed the exam', lastActivityAt: now }));
+    if (REMOTE) return Remote.remote.resumeAttempt(attemptId);
+    set((s) => ({ audit: [...s.audit, audit('attempt.resumed', attemptId)] }));
+    return null;
   },
   /** Demo only. With Supabase, accounts are created by the admin API (see Admin → Learners / Proctors). */
   addUser(u: User, password?: string) {
@@ -496,7 +689,9 @@ function simTick() {
     if (a.live || a.examId !== 'EX-2412') continue;
     const prof = s.profiles[a.id] ?? 'clean';
     let next: Attempt = a;
-    if (a.status === 'disconnected') {
+    if (a.resumePending && a.pausedAt) {
+      if (R() < 0.25) next = { ...a, pausedMs: a.pausedMs + (now - a.pausedAt), pausedAt: undefined, resumePending: false, lastActivity: 'Resumed the exam', lastActivityAt: now };
+    } else if (a.status === 'disconnected') {
       if (R() < 0.03) next = { ...a, status: 'in_progress', camera: 'on', lastActivity: 'Reconnected', lastActivityAt: now };
     } else if (a.status === 'in_progress' && !a.pausedAt) {
       const answered = Object.keys(a.answers).length;
@@ -506,7 +701,7 @@ function simTick() {
         const ans = R() < 0.7 ? key.slice() : ['A', 'B', 'C', 'D'].filter((x) => !key.includes(x)).slice(0, key.length);
         next = { ...a, answers: { ...a.answers, [q]: ans }, currentIndex: Math.min(answered + 1, a.questionOrder.length - 1), lastActivity: `Answering question ${answered + 2 > a.questionOrder.length ? a.questionOrder.length : answered + 2}`, lastActivityAt: now, face: 'ok' };
       } else if (answered >= a.questionOrder.length && R() < 0.05) {
-        next = { ...a, status: 'submitted', submittedAt: now, score: grade(a, s), lastActivity: 'Exam submitted', lastActivityAt: now };
+        next = { ...a, status: 'submitted', submittedAt: now, score: grade(a, s).score, lastActivity: 'Exam submitted', lastActivityAt: now };
       } else if (a.face !== 'ok' && R() < 0.3) {
         next = { ...a, face: 'ok', camera: 'on', mic: 'on' };
       } else if (R() < 0.004) {
