@@ -63,7 +63,9 @@ export default function Live() {
 
   // every new event and learner message raises a proctor notification (components/ProctorNotifier)
 
-  const elapsed = exam ? Math.max(0, Math.round((s.now - s.liveExamStartedAt) / 1000)) : 0;
+  // running since the first learner started (demo: the seeded start time)
+  const firstStart = exam ? (s.liveExamStartedAt || Math.min(...Object.values(s.attempts).filter((x) => x.examId === exam.id && x.startedAt).map((x) => x.startedAt!), s.now)) : s.now;
+  const elapsed = exam ? Math.max(0, Math.round((s.now - firstStart) / 1000)) : 0;
 
   return (
     <ProctorShell active="live" right={<span className="hidden items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 md:flex"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />Live · synced {ago(s.now - 1000, s.now)}</span>}>

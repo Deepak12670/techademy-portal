@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import {
-  Activity, BookOpen, CalendarClock, Check, ClipboardCopy, Copy, Download, Eye, EyeOff, FileBarChart, GraduationCap, Pencil, Plus, Radio, RotateCcw, Search, ShieldAlert, ShieldCheck, Shuffle, Trash2, Users,
+  Activity, BookOpen, KeyRound, CalendarClock, Check, ClipboardCopy, Copy, Download, Eye, EyeOff, FileBarChart, GraduationCap, Pencil, Plus, Radio, RotateCcw, Search, ShieldAlert, ShieldCheck, Shuffle, Trash2, Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { actions, attemptRisk, toast, useStore, type AdminTab, type State } from '../../lib/store';
@@ -8,6 +8,7 @@ import { DEFAULT_WEIGHTS, EVENT_META, RISK_STYLE } from '../../lib/risk';
 import { sameSet } from '../../data/seed';
 import type { EventType, Exam, Question, RiskLevel, RiskWeights, User } from '../../lib/types';
 import { AdminShell } from '../../components/Shell';
+import { Learners, PasswordModal, StaffModal } from './People';
 import { Button, Card, CardHeader, Counter, Empty, Field, Modal, Pill, Tabs, cx, fmtDate, fmtTime, inputCls, initials } from '../../components/ui';
 
 const TITLES: Record<AdminTab, string> = {
@@ -429,83 +430,20 @@ function QuestionEditor({ q: init, keyIds, onClose }: { q: Question; keyIds: str
   );
 }
 
-/* ------------------------------- learners ------------------------------- */
-function Learners() {
-  const s = useStore();
-  const [q, setQ] = useState('');
-  const [batch, setBatch] = useState('all');
-  const [adding, setAdding] = useState(false);
-  const learners = s.users.filter((u) => u.role === 'learner');
-  const batches = [...new Set(learners.map((u) => u.batch!))];
-  const rows = learners.filter((u) => (batch === 'all' || u.batch === batch) && (!q || (u.name + u.email + u.candidateId).toLowerCase().includes(q.toLowerCase())));
-  const statsFor = (u: User) => { const at = done(s).filter((a) => a.userId === u.id); const avg = at.length ? Math.round(at.reduce((x, a) => x + (a.score ?? 0), 0) / at.length) : null; return { n: at.length, avg, mal: at.some((a) => a.decision?.value === 'malpractice') }; };
-  return (
-    <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" /><input id="ln-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or ID" className={inputCls + ' h-9 w-64 py-1.5 pl-9 text-sm'} /></div>
-        <select id="ln-batch" value={batch} onChange={(e) => setBatch(e.target.value)} className={inputCls + ' h-9 w-auto py-1.5 text-sm'}><option value="all">All batches</option>{batches.map((b) => <option key={b}>{b}</option>)}</select>
-        <span className="text-[13px] text-ink-500">{rows.length} learners</span>
-        <div className="ml-auto flex gap-2"><CsvButtons name="learners" rows={[['Candidate ID', 'Name', 'Email', 'Batch'], ...rows.map((u) => [u.candidateId ?? '', u.name, u.email, u.batch ?? ''])]} /><Button onClick={() => setAdding(true)}><Plus size={15} />Add learner</Button></div>
-      </div>
-      <Card className="overflow-hidden">
-        <div className="max-h-[640px] overflow-auto scrollbar-thin">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="sticky top-0 bg-ink-50 text-left text-[12px] font-medium text-ink-500"><tr><th className="px-4 py-2.5">Learner</th><th className="px-3 py-2.5">Candidate ID</th><th className="px-3 py-2.5">Batch</th><th className="px-3 py-2.5">Exams taken</th><th className="px-3 py-2.5">Average</th><th className="px-3 py-2.5">Integrity</th></tr></thead>
-            <tbody className="divide-y divide-ink-100">
-              {rows.map((u) => { const st = statsFor(u); return (
-                <tr key={u.id} className="hover:bg-ink-50/60">
-                  <td className="px-4 py-2.5"><div className="flex items-center gap-2.5"><div className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-semibold text-white" style={{ background: `hsl(${u.avatarHue ?? 210} 45% 42%)` }}>{initials(u.name)}</div><div><div className="font-medium text-ink-900">{u.name}</div><div className="text-xs text-ink-500">{u.email}</div></div></div></td>
-                  <td className="px-3 py-2.5 font-mono text-[12.5px] text-ink-700">{u.candidateId}</td>
-                  <td className="px-3 py-2.5 text-ink-700">{u.batch}</td>
-                  <td className="px-3 py-2.5 text-ink-700">{st.n}</td>
-                  <td className="px-3 py-2.5 font-medium text-ink-900">{st.avg !== null ? st.avg + '%' : '—'}</td>
-                  <td className="px-3 py-2.5">{st.mal ? <Pill tone="red">Malpractice on record</Pill> : <Pill tone="green">Clear</Pill>}</td>
-                </tr>
-              ); })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <PersonModal open={adding} role="learner" batches={batches} onClose={() => setAdding(false)} />
-    </>
-  );
-}
-
-function PersonModal({ open, role, batches = [], onClose }: { open: boolean; role: 'learner' | 'proctor'; batches?: string[]; onClose: () => void }) {
-  const s = useStore();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [batch, setBatch] = useState(batches[0] ?? '');
-  const [err, setErr] = useState('');
-  const save = () => {
-    if (!name.trim() || !/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter a name and a valid email.');
-    if (s.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) return setErr('That email is already registered.');
-    const n = s.users.filter((u) => u.role === role).length;
-    actions.addUser({ id: 'u-' + Date.now().toString(36), name: name.trim(), email: email.trim().toLowerCase(), role, ...(role === 'learner' ? { candidateId: `CC-${20000 + n}`, batch, avatarHue: Math.floor(Math.random() * 360) } : {}) });
-    toast({ tone: 'success', title: `${role === 'learner' ? 'Learner' : 'Proctor'} added`, body: name });
-    setName(''); setEmail(''); setErr(''); onClose();
-  };
-  return (
-    <Modal open={open} onClose={onClose} title={role === 'learner' ? 'Add learner' : 'Add proctor'} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save}><Plus size={15} />Add</Button></>}>
-      <div className="space-y-3">
-        <Field label="Full name"><input id="p-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={role === 'learner' ? 'Registered email' : 'Company Google account'}><input id="p-email" type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        {role === 'learner' && <Field label="Batch"><select className={inputCls} value={batch} onChange={(e) => setBatch(e.target.value)}>{batches.map((b) => <option key={b}>{b}</option>)}</select></Field>}
-        {role === 'learner' && <p className="text-xs text-ink-500">A reference photo is uploaded by the learner at their first identity check.</p>}
-        {err && <p className="text-[13px] font-medium text-red-600">{err}</p>}
-      </div>
-    </Modal>
-  );
-}
-
 /* ------------------------------- proctors ------------------------------- */
 function Proctors() {
   const s = useStore();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'proctor' | 'admin' | null>(null);
+  const [pwFor, setPwFor] = useState<User | null>(null);
   const ps = s.users.filter((u) => u.role === 'proctor');
+  const admins = s.users.filter((u) => u.role === 'admin');
   return (
     <>
-      <div className="mb-4 flex justify-end"><Button onClick={() => setAdding(true)}><Plus size={15} />Add proctor</Button></div>
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto text-[13px] text-ink-500">Administrators: {admins.map((a) => a.name).join(', ') || '—'}</span>
+        <Button variant="secondary" onClick={() => setAdding('admin')}><Plus size={15} />Add administrator</Button>
+        <Button onClick={() => setAdding('proctor')}><Plus size={15} />Add proctor</Button>
+      </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {ps.map((p) => {
           const assigned = s.exams.filter((e) => e.proctorIds.includes(p.id));
@@ -516,7 +454,8 @@ function Proctors() {
               <div className="flex items-center gap-3">
                 <div className="grid h-10 w-10 place-items-center rounded-full bg-navy-900 text-sm font-semibold text-white">{initials(p.name)}</div>
                 <div className="min-w-0 flex-1"><p className="font-semibold text-ink-900">{p.name}</p><p className="truncate text-xs text-ink-500">{p.email}</p></div>
-                {live.length > 0 ? <Pill tone="red"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />On duty</Pill> : <Pill>Available</Pill>}
+                {p.mustChangePassword ? <Pill tone="amber">Temporary password</Pill> : live.length > 0 ? <Pill tone="red"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />On duty</Pill> : <Pill>Available</Pill>}
+                <button title="Set a new password" onClick={() => setPwFor(p)} className="rounded p-1.5 text-ink-500 hover:bg-ink-100 hover:text-ink-800"><KeyRound size={15} /></button>
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-ink-50 py-2"><div className="text-lg font-semibold text-ink-900">{assigned.length}</div><div className="text-[11px] text-ink-500">Exams</div></div>
@@ -538,7 +477,8 @@ function Proctors() {
           );
         })}
       </div>
-      <PersonModal open={adding} role="proctor" onClose={() => setAdding(false)} />
+      {adding && <StaffModal role={adding} onClose={() => setAdding(null)} />}
+      {pwFor && <PasswordModal user={pwFor} onClose={() => setPwFor(null)} />}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Ban, Camera, Check, CheckCircle2, Earth, Headphones, Loader2, Maximize, Mic, MonitorSmartphone, NotebookPen, ScanFace, ShieldCheck, Smartphone, TriangleAlert, Users, Wifi, XCircle } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { actions, examOf, me, useStore, toast } from '../../lib/store';
 import { browserSupport, isEmbedded, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
@@ -10,6 +10,19 @@ import { Button, Card, Pill, cx } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
 
 const STEPS = ['Consent', 'System check', 'Identity', 'Rules'];
+
+/** The notice the learner agrees to. Stored word for word with each attempt's consent record. */
+export const CONSENT_VERSION = '2026-12-v1';
+const NOTICE: [string, string][] = [
+  ['What is monitored', 'Your webcam is analysed in your browser to check that one face is visible. Tab switches, full-screen exits, copy/paste and connection drops are logged with a timestamp.'],
+  ['What leaves your device', 'Only small, compressed snapshots (at intervals and when an event occurs) and event records. No continuous video or audio is recorded or uploaded.'],
+  ['Microphone', 'If enabled for this exam, only the sound level is measured to detect sustained talking. Nothing is recorded or transcribed.'],
+  ['Who sees it and for how long', 'Snapshots are visible only to proctors and administrators and are deleted automatically after 30 days.'],
+];
+const AGREE = {
+  monitor: 'I agree to webcam, screen-activity and (if enabled) microphone-level monitoring during this exam.',
+  privacy: 'I have read the privacy notice and understand how snapshots are stored and deleted.',
+};
 
 export default function Precheck({ attemptId }: { attemptId: string }) {
   const s = useStore();
@@ -23,18 +36,24 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
   const [aiWanted, setAiWanted] = useState(true);
   const [aiState, setAiState] = useState<'off' | 'asking' | 'on' | 'unavailable'>('off');
   useEffect(() => { let on = true; if (BACKEND_MODE === 'demo') void aiAvailable().then((v) => on && setAiOffer(v)); return () => { on = false; }; }, []);
-  const acceptConsent = () => {
+  const [saving, setSaving] = useState(false);
+  const acceptConsent = async () => {
     if (aiOffer && aiWanted && aiState === 'off') {
       setAiState('asking');
       void enableLearnerAi().then((ok) => setAiState(ok ? 'on' : 'unavailable'));
     }
+    // recorded per attempt: version, full text, AI choice, time and browser
+    setSaving(true);
+    const statement = [...NOTICE.map(([h, b]) => `${h}: ${b}`), AGREE.monitor, AGREE.privacy].join('\n');
+    await actions.recordConsent(attemptId, CONSENT_VERSION, statement, aiOffer && aiWanted);
+    setSaving(false);
     setStep(1);
   };
   const [simCam, setSimCam] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [starting, setStarting] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
 
   const [retry, setRetry] = useState(0);
@@ -44,9 +63,15 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
   const face = useFaceDetector(videoEl, step >= 1 && !!media.stream);
   const sys = browserSupport();
 
-  useEffect(() => {
-    if (videoRef.current && media.stream) { videoRef.current.srcObject = media.stream; videoRef.current.play().catch(() => {}); setVideoEl(videoRef.current); }
-  }, [media.stream, step]);
+  // Attach the camera to whichever <video> is on screen. A callback ref, because each step's
+  // video appears only after the previous step has animated out.
+  const attachVideo = useCallback((el: HTMLVideoElement | null) => {
+    videoRef.current = el;
+    if (el && media.stream) {
+      if (el.srcObject !== media.stream) { el.srcObject = media.stream; el.play().catch(() => {}); }
+      setVideoEl(el);
+    }
+  }, [media.stream]);
 
   const camOk = media.cam === 'on' || simCam;
   const micOk = !exam.rules.microphone || media.mic === 'on' || simCam;
@@ -56,7 +81,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     { label: 'Browser', icon: <Earth size={18} />, ok: sys.chromium && !sys.mobile, detail: sys.mobile ? 'Mobile devices are not supported for proctored exams' : sys.chromium ? 'Chrome / Edge detected' : 'Please use Chrome or Edge on a laptop or desktop' },
     { label: 'Full screen', icon: <Maximize size={18} />, ok: sys.fullscreen, detail: sys.fullscreen ? 'Supported' : 'Not supported by this browser' },
     { label: 'Internet connection', icon: <Wifi size={18} />, ok: navigator.onLine, detail: navigator.onLine ? 'Online' : 'Offline' },
-    { label: 'Face detection', icon: <ScanFace size={18} />, ok: face.status === 'loading' ? null : true, warn: face.status !== 'running' && face.status !== 'loading' && !simCam, detail: face.status === 'running' ? `Model running in your browser · ${face.reading?.faces ?? 0} face(s) in view` : face.status === 'loading' ? 'Loading model…' : simCam ? 'Simulated detection (demo mode)' : 'Model could not load (network or browser). You can continue: snapshots still go to the proctor, who checks them by eye.' },
+    { label: 'Face detection', icon: <ScanFace size={18} />, ok: face.status === 'loading' || (face.status === 'off' && !!media.stream) ? null : true, warn: face.status === 'unavailable' && !simCam, detail: face.status === 'running' ? `Model running in your browser · ${face.reading?.faces ?? 0} face(s) in view` : face.status === 'loading' || (face.status === 'off' && !!media.stream) ? 'Loading model…' : simCam ? 'Simulated detection (demo mode)' : 'Model could not load (network or browser). You can continue: snapshots still go to the proctor, who checks them by eye.' },
   ];
   const sysPass = checks.every((c) => c.ok !== false) || (canSimulate && simCam && !sys.mobile);
 
@@ -64,8 +89,10 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     setCapturing(true);
     window.setTimeout(() => {
       const shot = media.stream ? snapshot(videoRef.current, 0.7) : undefined;
-      setPhoto(shot ?? 'sim');
       setCapturing(false);
+      if (shot) setPhoto(shot);
+      else if (simCam) setPhoto('sim');
+      else toast({ tone: 'warning', title: 'The camera is not ready yet', body: 'Wait a moment and take the photo again.' });
     }, 900);
   };
 
@@ -75,14 +102,14 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     setStep(3);
   };
 
-  const start = () => {
+  const start = async () => {
     setStarting(true);
     // Full screen is asked for in the same click (browsers need that) but never waited on, so a browser or an
     // embedding page that holds the request cannot hold the exam. If it is refused, the exam asks again.
     if (document.fullscreenEnabled) {
       try { Promise.resolve(document.documentElement.requestFullscreen?.()).catch(() => {}); } catch { /* not supported */ }
     }
-    const err = actions.startAttempt(attemptId);
+    const err = await actions.startAttempt(attemptId);
     if (err) { toast({ tone: 'danger', title: err }); setStarting(false); return; }
     actions.navigate({ name: 'exam', attemptId });
   };
@@ -110,18 +137,13 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
               <Card className="p-6">
                 <h2 className="text-lg font-semibold text-ink-900">Proctoring and privacy notice</h2>
                 <div className="mt-4 grid gap-3 text-[14px] leading-relaxed text-ink-600 sm:grid-cols-2">
-                  {[
-                    ['What is monitored', 'Your webcam is analysed in your browser to check that one face is visible. Tab switches, full-screen exits, copy/paste and connection drops are logged with a timestamp.'],
-                    ['What leaves your device', 'Only small, compressed snapshots (at random intervals and when an event occurs) and event records. No continuous video or audio is recorded or uploaded.'],
-                    ['Microphone', 'If enabled for this exam, only the sound level is measured to detect sustained talking. Nothing is recorded or transcribed.'],
-                    ['Who sees it and for how long', 'Snapshots are visible only to proctors and administrators and are deleted automatically after 30 days.'],
-                  ].map(([h, b]) => (
+                  {NOTICE.map(([h, b]) => (
                     <div key={h} className="rounded-lg bg-ink-50 p-4 ring-1 ring-ink-100"><p className="font-semibold text-ink-800">{h}</p><p className="mt-1">{b}</p></div>
                   ))}
                 </div>
                 <p className="mt-4 rounded-lg bg-brand-50 px-4 py-3 text-[13px] text-brand-700">Automated flags never decide an outcome. A proctor reviews the evidence and makes every decision.</p>
                 <div className="mt-5 space-y-2.5">
-                  {([['monitor', 'I agree to webcam, screen-activity and (if enabled) microphone-level monitoring during this exam.'], ['privacy', 'I have read the privacy notice and understand how snapshots are stored and deleted.']] as const).map(([k, t]) => (
+                  {(Object.entries(AGREE) as ['monitor' | 'privacy', string][]).map(([k, t]) => (
                     <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg p-2 hover:bg-ink-50">
                       <input id={'consent-' + k} type="checkbox" checked={agree[k]} onChange={(e) => setAgree({ ...agree, [k]: e.target.checked })} className="mt-0.5 h-5 w-5 rounded border-ink-300 text-brand-600 focus:ring-brand-500" />
                       <span className="text-[14px] text-ink-700">{t}</span>
@@ -134,7 +156,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                     </label>
                   )}
                 </div>
-                <div className="mt-6 flex justify-end"><Button size="lg" disabled={!agree.monitor || !agree.privacy} onClick={acceptConsent}>Accept and continue<ArrowRight size={16} /></Button></div>
+                <div className="mt-6 flex justify-end"><Button size="lg" disabled={!agree.monitor || !agree.privacy || saving} onClick={() => void acceptConsent()}>{saving && <Loader2 size={16} className="animate-spin" />}Accept and continue<ArrowRight size={16} /></Button></div>
               </Card>
             )}
 
@@ -142,7 +164,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
               <div className="grid items-start gap-5 md:grid-cols-[1.1fr_1fr]">
                 <Card className="overflow-hidden">
                   <div className="relative aspect-[4/3] bg-navy-950">
-                    {media.stream ? <video ref={videoRef} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="h-full w-full" /> : (
+                    {media.stream ? <video ref={attachVideo} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="h-full w-full" /> : (
                       <div className="grid h-full place-items-center p-6 text-center text-slate-400">
                         {media.cam === 'requesting' ? <Loader2 className="animate-spin" /> : (
                           <div>
@@ -193,13 +215,17 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
                     <p className="mb-2 text-xs font-medium text-ink-500">Registered photo</p>
-                    <div className="relative overflow-hidden rounded-xl ring-1 ring-ink-200"><SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" label={false} /><span className="absolute left-2 top-2"><Pill tone="violet">Demo reference</Pill></span></div>
+                    <div className="relative overflow-hidden rounded-xl ring-1 ring-ink-200">
+                      {u.photoUrl ? <img src={u.photoUrl} alt="Registered photo" className="block aspect-[4/3] w-full object-cover" />
+                        : BACKEND_MODE === 'demo' ? <><SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" label={false} /><span className="absolute left-2 top-2"><Pill tone="violet">Demo reference</Pill></span></>
+                        : <div className="grid aspect-[4/3] w-full place-items-center bg-ink-50 p-4 text-center text-[13px] text-ink-500">No registered photo on file yet. The proctor compares your photo with your ID card instead.</div>}
+                    </div>
                   </div>
                   <div>
                     <p className="mb-2 text-xs font-medium text-ink-500">Your photo now</p>
                     <div className="relative overflow-hidden rounded-xl bg-navy-950 ring-1 ring-ink-200">
                       {photo ? (photo === 'sim' ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" /> : <img src={photo} alt="Captured" className="block aspect-[4/3] w-full scale-x-[-1] object-cover" />)
-                        : media.stream ? <video ref={videoRef} muted playsInline className="block aspect-[4/3] w-full scale-x-[-1] object-cover" /> : <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" />}
+                        : media.stream ? <video ref={attachVideo} muted playsInline className="block aspect-[4/3] w-full scale-x-[-1] object-cover" /> : <SimFeed snap={{ scene: 'normal', hue: a.hue }} className="block aspect-[4/3] w-full" />}
                       {capturing && <motion.div initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.6 }} className="absolute inset-0 bg-white" />}
                       {!photo && <div className="pointer-events-none absolute inset-[18%_28%] rounded-[50%] border-2 border-dashed border-white/70" />}
                     </div>
@@ -245,7 +271,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                       {aiState === 'on' ? 'AI proctor assistant is on for chat questions.' : aiState === 'asking' ? 'Waiting for you to allow Claude…' : 'AI proctor assistant unavailable: standard answers will be used.'}
                     </p>
                   )}
-                  <Button size="lg" onClick={start} disabled={starting}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
+                  <Button size="lg" onClick={() => void start()} disabled={starting}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
                 </div>
               </Card>
             )}

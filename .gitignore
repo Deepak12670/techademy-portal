@@ -1,5 +1,11 @@
 node_modules
 dist
 dist-single
+*.tsbuildinfo
 .env
-.env.local
+.env.*
+!.env.example
+.vercel
+supabase/.temp
+supabase/.branches
+shots/

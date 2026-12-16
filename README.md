@@ -4,34 +4,92 @@ An online certification exam and proctoring platform. Learners sit a timed cloud
 
 The practice questions cover public cloud concepts; the product is not affiliated with, endorsed by or branded as any cloud provider.
 
+## Two ways it runs
+
+| | Hosted portal (Vercel + Supabase) | Demo (single HTML file / no env vars) |
+|---|---|---|
+| Data | Supabase Postgres. Every laptop sees the same data, kept current with Realtime | This browser only (`localStorage`) |
+| Sign-in | Email + password (Supabase Auth). Accounts made by the admin; first sign-in forces a new password | Demo accounts, password `Demo@2026` |
+| Other candidates | Only real learners | 48 simulated candidates, labelled *Simulated* |
+| Rules (timing, grading, auto-submit, permissions) | SQL functions + row level security | Emulated in the browser (not secure) |
+
+Setting `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` switches the app to the hosted mode. Nothing is simulated there: if something is missing (no snapshot yet, no registered photo) the screen says so.
+
 ## Run it
 
 ```bash
 npm install
-npm run dev            # http://localhost:5173
-npm run build          # production build in dist/
-npm run build:single   # one self-contained HTML file in dist-single/ (used for the hosted demo)
+npm run dev            # http://localhost:5173 (demo mode unless .env.local has the Supabase keys)
+npm run build          # production build in dist/ (what Vercel deploys)
+npm run build:single   # one self-contained HTML file in dist-single/ (the demo artifact)
+npm run typecheck      # app + server functions
 ```
 
-### Demo accounts
+## Deploy: GitHub → Supabase → Vercel
 
-| Role | Sign in with |
-|---|---|
-| Learner | `alex.morgan@learner.demo` + exam code `CC-4417` |
-| Proctor | `jordan.lee@techademy.demo` |
-| Admin | `sam.rivera@techademy.demo` |
+### 1. Supabase (database, sign-in, storage)
 
-Open the learner in one tab and the proctor in another tab of the same browser. The two views stay in sync: questions the learner asks, warnings the proctor sends, events and progress all show up on both sides.
+1. Create a project at supabase.com. From **Project Settings → API** copy the **Project URL**, the **anon public** key and the **service_role** key.
+2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste `supabase/migrations/20261216000000_techademy.sql` into **SQL Editor** and run it. It creates the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
+3. **Authentication → Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (accounts are made by the admin only). Leave "Confirm email" as it is: admin-made accounts are created already confirmed, so no email is ever sent.
+4. **Authentication → Rate Limits**: raise *sign-ups and sign-ins* (default 30 per 5 minutes **per IP address**). A classroom behind one internet connection counts as one IP, so set it above the size of your largest batch, e.g. 300.
+5. Optional: **Authentication → Policies** (passwords): minimum length 8.
 
-## Demo mode vs production
+### 2. Dummy data
 
-With no environment variables set, the app runs in **demo mode**:
+On your own computer (never in the browser), with the keys in `.env.local` (copy `.env.example`):
 
-- Data lives in the browser (`localStorage`), and the demo resets with the banner's **Reset demo** link.
-- The 48 other candidates and all their events are **simulated**. Every simulated feed, event and identity result carries a *Simulated* label.
-- Grading, timing and auto-submit run in `src/lib/store.ts`, which mirrors the SQL functions. This is **not secure** and exists only so the product can be explored without a backend.
+```bash
+npm run seed
+```
 
-Setting `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `.env.example`) switches `BACKEND_MODE` to `supabase`. **Only the anon key belongs in the frontend.** The service-role key is never used in this codebase.
+This creates 1 admin, 2 proctors, 16 dummy learners, the question bank and 6 exams (EX-2412 is live today for batch CC-2026-B4). It prints the temporary passwords; each account must choose its own at first sign-in. It is safe to run again.
+
+### 3. GitHub
+
+Push this repository. `.env*` files are git-ignored; only `.env.example` (placeholders) is committed.
+
+### 4. Vercel (hosting + server functions + daily clean-up)
+
+1. **Add New → Project**, import the GitHub repository. Vercel reads `vercel.json` (Vite, `npm run build`, output `dist`).
+2. **Settings → Environment Variables** (Production and Preview):
+
+   | Name | Value | Where it is used |
+   |---|---|---|
+   | `VITE_SUPABASE_URL` | Project URL | browser + server |
+   | `VITE_SUPABASE_ANON_KEY` | anon public key | browser (safe: RLS protects every table) |
+   | `SUPABASE_SERVICE_ROLE_KEY` | service_role key | server functions only, **never** prefixed `VITE_` |
+   | `CRON_SECRET` | a long random string | protects the daily clean-up job |
+
+3. Deploy. Then in Supabase **Authentication → URL Configuration** set *Site URL* to the Vercel address.
+4. The cron in `vercel.json` calls `/api/cron/purge-snapshots` every day at 03:17 UTC (allowed on the Hobby plan). Vercel sends `Authorization: Bearer $CRON_SECRET`; other callers get 401.
+
+### Server functions (`api/`, run on Vercel with the service-role key)
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /api/admin/learners` | admin | Create learner accounts (email + password, confirmed, no email sent) or update existing ones; up to 200 per call. Used by the CSV upload |
+| `POST /api/admin/staff` | admin | Create a proctor or administrator |
+| `POST /api/admin/password` | admin | Set a temporary password (replaces reset emails); the user must change it at next sign-in |
+| `GET /api/cron/purge-snapshots` | Vercel Cron | Delete snapshots older than 30 days from Storage and the database; close attempts whose time ran out |
+
+Each admin endpoint checks the caller's Supabase access token and that the caller is an admin.
+
+## The learner record
+
+Exactly the fields of the learner list, so the real list loads without code changes:
+
+| Field | Column in CSV | Stored in | Rule |
+|---|---|---|---|
+| Learner ID (as printed on the ID card) | `learner_id` | `learners.learner_id` | required, unique |
+| Full name (as on the ID card) | `full_name` | `learners.full_name` | required |
+| Email (the login ID) | `email` | `learners.email` + Supabase Auth | valid, unique |
+| Phone number | `phone` | `learners.phone` | exactly 10 digits (`+91` / leading `0` are stripped) |
+| Batch | `batch` | `learners.batch` | required; learners see the exams of their batch |
+| Password | `password` | **Supabase Auth only** (hashed) | ≥ 8 characters with a letter and a number; set by the admin, changed by the learner at first sign-in |
+| Photo (optional) | `photo` | private bucket `learner-photos` | file name of a photo uploaded with the CSV (a photo named after the Learner ID also matches); shown to the proctor at the identity check |
+
+**Admin → Learners → Upload CSV** checks every row before anything is loaded (missing columns, bad phone numbers, weak passwords, duplicates inside the file), loads the good rows, and offers a downloadable report of the rest. Learners already registered (same email) get their details updated; their passwords change only if you tick the box. Header names are forgiving (`Learner ID`, `Phone number`, `Full name`… all work). A template is under the upload button. There is no sign-up page and no password-reset email: the admin sets passwords (**Admin → Learners → key icon**).
 
 ## What is real in the browser
 
@@ -41,35 +99,31 @@ Setting `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `.env.example`) sw
 | Face present / multiple faces / looking away | MediaPipe Face Detector running locally. Head direction is *estimated* from face keypoints, not gaze tracking |
 | Talking / sustained noise | Web Audio energy in the 300–3400 Hz voice band, with a per-exam threshold. Nothing is recorded |
 | Tab switch, full-screen exit, copy/paste, right-click, offline | Page Visibility, blur, Fullscreen, clipboard and online/offline events |
-| Snapshots | 320×240 JPEG (~10–25 KB) at random intervals and at each event, plus a near-live tile every 20 s |
+| Snapshots | 320×240 JPEG (~10–25 KB) at each event and every *snapshot interval* set on the exam, plus a near-live tile every 20 s, stored in a private Supabase Storage bucket and deleted after 30 days |
 
-If the face model can't load (blocked CDN, sandboxed preview), the check-in shows a warning rather than blocking. Snapshots still reach the proctor. Inside an embedded preview that blocks the camera, the learner can continue with a clearly labelled **simulated camera** and a demo panel that fires detector events by hand.
+The hosted portal serves the face model itself (`/mediapipe`, copied from `node_modules` at build time), so it does not depend on outside CDNs. If the model can't load (old browser, no WebAssembly), the check-in shows a warning rather than blocking. Snapshots still reach the proctor. Inside an embedded preview that blocks the camera, the learner can continue with a clearly labelled **simulated camera** and a demo panel that fires detector events by hand.
 
 **Exam lockdown.** The camera must be on to start. If it stops or is blocked during the exam, the exam locks behind a "Turn camera on" screen, the proctor is notified, and the timer keeps running. Leaving full screen also locks the exam until the learner returns. The keyboard is off during the exam: answers are chosen with the mouse, and Enter moves to the next question. Typing works only in the "Ask the proctor" box. In full screen on Chrome or Edge, Esc is captured so a single press does not leave full screen. Clipboard, print, save, view-source and developer-tool shortcuts are blocked and logged everywhere, and leaving the page asks for confirmation. The face cam stays on screen throughout: pinned in the sidebar on desktop, floating on smaller screens. Every proctoring event and every learner message raises a proctor notification with a sound. The simulated camera is offered only inside an embedded preview, where browsers refuse camera access.
 
 Detector events are signals, not proof. The risk score (0–100, configurable weights and thresholds in **Admin → Risk settings**) only orders the review queue. A proctor makes every decision.
 
-## Production backend (Supabase)
+## Monitoring, consent and safeguards
 
-`supabase/migrations/001_schema.sql` contains:
+- **Consent per attempt.** Before the system check the learner accepts the proctoring notice. The exact text, its version, the time, the browser and the optional AI-assistant choice are stored in `consents` for that attempt; `start_attempt` refuses to start without it.
+- **System check (mandatory).** Camera, microphone (if the exam uses it), browser, full screen, connection and the face model. The learner cannot continue until the camera and browser checks pass.
+- **Identity.** A photo is taken at check-in and stored privately. The proctor compares it with the registered photo and marks *Photos match* or *Mismatch* (no automatic face-match score is claimed).
+- **Tab-switch warnings.** Each tab switch shows "Warning: tab switch *n* of *limit*", with a final warning one before the limit, and a counter in the exam header. At the limit the **database** submits the exam (`log_event`), and the learner sees why.
+- **Confirmation before submit.** A review screen lists unanswered and marked questions (click to jump back) and needs a tick on "I cannot change my answers after submitting".
+- **Disconnects.** The learner's browser reports every 15 s; proctors see a learner as *Disconnected* after 45 s of silence. Attempts whose time runs out while the learner is away are closed by the server.
+- **Chat.** Learners message their proctor. If no proctor has opened the message within 30 s, a standard answer is sent and labelled *auto-reply*.
 
-- Tables: profiles (roles), questions, **question_keys** (no learner access), exams, proctor_assignments, exam_access_codes, attempts, answers, proctor_events, proctor_notes, review_decisions (append-only), chat_messages, risk_settings, audit_log.
-- Row Level Security on every table. Learners see only their own attempt and only the questions in their own paper. Proctors see only exams they're assigned to.
-- `SECURITY DEFINER` functions that use the database clock: `start_attempt` (window check, per-learner shuffle, consent stamp), `save_answer` (rejected after time is up), `submit_attempt` (server-side grading), `remaining_seconds`, `log_event` (auto-submit rule), `proctor_action` (pause, extra time, flag, terminate with reason), `record_decision` (proctor ID + timestamp, malpractice note required).
-- `my_results` view: scores appear only when results are released, and never for malpractice.
-- A private storage bucket for near-live snapshots, Realtime on attempts/events/chat, and a 30-day retention job.
+## Database (`supabase/migrations/`)
 
-`src/lib/backend.ts` holds the typed client calls for these functions.
+- **Tables:** `learners`, `staff`, `questions`, `answer_key` (staff only), `exams`, `exam_proctors`, `attempts`, `answers`, `consents`, `events`, `snapshots`, `notes`, `decisions` (append-only), `messages`, `settings`, `audit`.
+- **Row level security on every table.** Learners see only themselves, their own attempts, the exams of their batch and the questions of a paper they have started; they cannot read the answer key or their score before results are released. Proctors see the exams they are assigned to; admins see everything. The anon role sees nothing.
+- **Functions (SECURITY DEFINER, database clock):** `record_consent`, `start_attempt`, `save_answer` (rejected after time is up), `submit_attempt` / server-side grading, `log_event` (tab-switch auto-submit), `update_attempt_state` (heartbeat, position, devices), `register_snapshot`, `auto_reply`, `mark_read`, `review_events`, `proctor_action` (pause, extra time, flag, identity, end exam), `record_decision`, `close_expired_attempts`, `my_results`, `staff_scores`, `password_changed`.
+- **Storage:** `snapshots/<attempt>/…` (the learner may only write into their own running attempt; proctors of that exam may read) and `learner-photos/<user>.jpg` (admin writes; staff and the learner read).
 
-## Status
+## Known limits
 
-**Works now (demo):** login by role, learner check-in (consent → system check → identity photo → rules → full screen), exam with 26 questions (single and multi-select, code snippets), palette, mark for review, auto-save, server-style timer with auto-submit, submit confirmation; always-visible *Ask the proctor* message box; live control room with candidate cards, risk badges, filters, search, sort, live alerts, messages, announcements; candidate monitor with warning/message, flag, pause, extra time, end exam; review queue and attempt review with timeline, evidence, identity photos, events by type and a recorded decision; admin overview charts, exam create/edit with question picker and proctor assignment, question bank editor, learners, proctors, exam/batch/question reports with CSV, risk settings, audit log.
-
-**Pending:**
-- Wire the UI actions to the Supabase RPCs (`src/lib/backend.ts`) and Realtime channels in place of the demo store.
-- Staff Google sign-in (restricted to the company domain) and the `learner-sign-in` Edge Function.
-- Evidence upload to Google Drive via Apps Script, with a signed token.
-- Face-match model for identity, with no confidence score shown until one is integrated.
-- Room and desk scan.
-
-**Known limits:** browser monitoring discourages and flags cheating but cannot prevent it. For example, it can't see a second device outside the camera's view. A learner can tamper with client-side code, which is why grading, timing and decisions live on the server.
+Browser monitoring discourages and flags cheating but cannot prevent it: it can't see a second device outside the camera's view. A learner can tamper with code in their own browser, which is why grading, timing, auto-submit and permissions live in the database.

@@ -185,23 +185,30 @@ export default function Review({ attemptId }: { attemptId: string }) {
             {/* identity */}
             <Card>
               <CardHeader title="Identity verification" icon={<ScanFace size={16} />} right={
-                a.identity.status === 'verified' ? <Pill tone="green"><BadgeCheck size={12} />Verified</Pill> : a.identity.status === 'mismatch' ? <Pill tone="red"><UserX size={12} />Mismatch</Pill> : <Pill>Not checked</Pill>
+                a.identity.status === 'verified' ? <Pill tone="green"><BadgeCheck size={12} />Verified</Pill> : a.identity.status === 'mismatch' ? <Pill tone="red"><UserX size={12} />Mismatch</Pill> : a.identity.status === 'pending' ? <Pill tone="amber">Waiting for proctor</Pill> : <Pill>Not checked</Pill>
               } />
               <div className="grid grid-cols-2 gap-3 p-4">
                 <figure>
-                  <div className="aspect-square overflow-hidden rounded-lg bg-ink-100 ring-1 ring-ink-200"><SimFeed snap={{ scene: 'normal', hue: a.hue }} label={false} className="h-full w-full" /></div>
+                  <div className="aspect-square overflow-hidden rounded-lg bg-ink-100 ring-1 ring-ink-200">
+                    {u.photoUrl ? <img src={u.photoUrl} alt="Registered photo" className="h-full w-full object-cover" /> : a.identity.simulated ? <SimFeed snap={{ scene: 'normal', hue: a.hue }} label={false} className="h-full w-full" /> : <div className="grid h-full place-items-center p-3 text-center text-[12px] text-ink-500">No registered photo on file. Compare with the ID card.</div>}
+                  </div>
                   <figcaption className="mt-1.5 text-[12px] text-ink-500">Registered photo</figcaption>
                 </figure>
                 <figure>
                   <div className="aspect-square overflow-hidden rounded-lg bg-ink-100 ring-1 ring-ink-200">
-                    {a.identity.capturedUrl ? <img src={a.identity.capturedUrl} alt="Photo taken at exam start" className="h-full w-full scale-x-[-1] object-cover" /> : <SimFeed snap={{ scene: 'normal', hue: a.identity.status === 'mismatch' ? (a.hue + 150) % 360 : a.hue }} label={false} className="h-full w-full" />}
+                    {a.identity.capturedUrl ? <img src={a.identity.capturedUrl} alt="Photo taken at exam start" className="h-full w-full scale-x-[-1] object-cover" /> : a.identity.simulated ? <SimFeed snap={{ scene: 'normal', hue: a.identity.status === 'mismatch' ? (a.hue + 150) % 360 : a.hue }} label={false} className="h-full w-full" /> : <div className="grid h-full place-items-center p-3 text-center text-[12px] text-ink-500">No photo taken yet.</div>}
                   </div>
                   <figcaption className="mt-1.5 text-[12px] text-ink-500">Exam-start photo</figcaption>
                 </figure>
               </div>
               <div className="border-t border-ink-100 px-4 py-3 text-[12.5px] text-ink-600">
-                <span className="font-medium text-ink-800">Match confidence: </span>
-                {a.identity.simulated ? 'not shown. No face-recognition model is configured in demo mode, so the result above is simulated. Compare the photos yourself.' : 'see identity log.'}
+                <p><span className="font-medium text-ink-800">Match: </span>{a.identity.simulated ? 'simulated in demo mode. No face-recognition model is configured: compare the photos yourself.' : 'decided by a proctor comparing the photos. No automatic face-match score is used.'}</p>
+                {a.identity.capturedUrl && a.identity.status !== 'verified' && a.identity.status !== 'mismatch' && (
+                  <div className="mt-2.5 flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => actions.verifyIdentity(a.id, true)}><BadgeCheck size={14} />Photos match</Button>
+                    <Button size="sm" variant="secondary" className="text-red-700" onClick={() => actions.verifyIdentity(a.id, false)}><UserX size={14} />Mismatch</Button>
+                  </div>
+                )}
               </div>
             </Card>
 

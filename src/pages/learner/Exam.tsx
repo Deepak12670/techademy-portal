@@ -4,8 +4,9 @@ import {
   Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, ScanFace, Send, Wifi, WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { actions, examOf, remainingSec, useStore, userOf, toast } from '../../lib/store';
+import { actions, eventsOf, examOf, getState, remainingSec, useStore, userOf, toast } from '../../lib/store';
 import { answerLearnerMessage } from '../../lib/aiProctor';
+import { AUTO_REPLY_MS } from '../../lib/replies';
 import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { EVENT_META } from '../../lib/risk';
@@ -44,7 +45,10 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const beenFs = useRef(!!document.fullscreenElement); // was the exam ever in full screen
   if (fs) beenFs.current = true;
   const [online, setOnline] = useState(navigator.onLine);
-  const [warning, setWarning] = useState<{ text: string; type: EventType } | null>(null);
+  const [warning, setWarning] = useState<{ text: string; type: EventType; title?: string; strong?: boolean } | null>(null);
+  const [confirmAck, setConfirmAck] = useState(false);
+  const tabLimit = exam.rules.tabSwitchLimit;
+  const tabCount = s.events.filter((e) => e.attemptId === attemptId && e.type === 'tab_switch').length;
   const [savedAt, setSavedAt] = useState<number>(Date.now());
   const [chatOpen, setChatOpen] = useState(true);
   const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
@@ -77,8 +81,17 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const log = useCallback((type: EventType, dur = 0, simulated = false) => {
     if (!activeRef.current) return;
     const shot = snapshot(videoRef.current);
-    actions.logEvent(attemptId, type, dur, simulated, shot);
+    const done = actions.logEvent(attemptId, type, dur, simulated, shot);
     const now = Date.now();
+    if (type === 'tab_switch') {
+      // Every tab switch is counted and the learner is told how many remain before the exam submits itself.
+      const limit = examOf(getState().attempts[attemptId]).rules.tabSwitchLimit;
+      const show = (n: number, lim: number) => setWarning(tabWarning(n, lim));
+      show(eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length, limit);
+      void done.then((r) => { if (r.tabSwitches) show(r.tabSwitches, r.limit); });
+      chime();
+      return;
+    }
     if (!lastWarn.current[type] || now - lastWarn.current[type] > 8000) {
       lastWarn.current[type] = now;
       setWarning({ text: POLITE[type] ?? EVENT_META[type].label, type });
@@ -174,9 +187,18 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   // Snapshots: near-live tile for the proctor grid (every 20 s) — real camera only
   useEffect(() => {
     if (!media.stream) return;
-    const id = window.setInterval(() => { const sh = snapshot(videoRef.current, 0.5); if (sh) actions.setLiveSnap(attemptId, sh); }, 20000);
-    return () => window.clearInterval(id);
+    const take = () => { const sh = snapshot(videoRef.current, 0.5); if (sh) actions.setLiveSnap(attemptId, sh); };
+    const first = window.setTimeout(take, 3000); // the proctor's tile shows the learner within seconds of starting
+    const id = window.setInterval(take, 20000);
+    return () => { window.clearTimeout(first); window.clearInterval(id); };
   }, [media.stream, attemptId]);
+
+  // "Still here" every 15 s, so the proctor sees at once when a learner drops off
+  useEffect(() => {
+    actions.heartbeat(attemptId);
+    const id = window.setInterval(() => { if (navigator.onLine) actions.heartbeat(attemptId); }, 15000);
+    return () => window.clearInterval(id);
+  }, [attemptId]);
 
   // Timer + auto-submit + 30 s autosave heartbeat
   useEffect(() => {
@@ -256,6 +278,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
             <StatusChip ok={camState === 'on' || camState === 'sim'} icon={camState === 'on' || camState === 'sim' ? <Camera size={14} /> : <CameraOff size={14} />} label={camState === 'sim' ? 'Camera (sim)' : camState === 'on' ? 'Camera' : 'Camera off'} />
             {exam.rules.microphone && <StatusChip ok={media.mic === 'on' || simCam} icon={media.mic === 'on' || simCam ? <Mic size={14} /> : <MicOff size={14} />} label="Mic" />}
             <StatusChip ok={online} icon={online ? <Wifi size={14} /> : <WifiOff size={14} />} label={online ? 'Online' : 'Offline'} />
+            {tabLimit > 0 && <span data-testid="tab-count" title="Leaving the exam window counts as a tab switch. At the limit the exam submits automatically." className={cx('hidden h-8 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium md:flex', tabCount === 0 ? 'bg-white/10 text-slate-300' : tabCount >= tabLimit - 1 ? 'bg-red-500/25 text-red-200' : 'bg-amber-400/20 text-amber-200')}>Tab switches {tabCount}/{tabLimit}</span>}
             <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
             <div className={cx('flex h-9 items-center gap-2 rounded-lg px-3 font-mono text-[17px] font-semibold tabular-nums transition-colors', timerTone)} aria-live="polite" title="Time remaining">
               <Clock size={16} />{hms(liveRemaining)}
@@ -372,15 +395,15 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       <AnimatePresence>
         {warning && (
           <motion.div initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} className="fixed left-1/2 top-20 z-50 w-[min(520px,calc(100vw-24px))] -translate-x-1/2">
-            <div className="flex items-start gap-3 rounded-xl bg-white p-4 shadow-lift ring-1 ring-amber-300">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-600"><AlertTriangle size={18} /></div>
-              <div className="flex-1"><p className="text-sm font-semibold text-ink-900">Proctoring notice</p><p className="mt-0.5 text-[13.5px] text-ink-600">{warning.text}</p></div>
+            <div role="alert" className={cx('flex items-start gap-3 rounded-xl bg-white p-4 shadow-lift', warning.strong ? 'ring-2 ring-red-400' : 'ring-1 ring-amber-300')}>
+              <div className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-full', warning.strong ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600')}><AlertTriangle size={18} /></div>
+              <div className="flex-1"><p className="text-sm font-semibold text-ink-900">{warning.title ?? 'Proctoring notice'}</p><p className="mt-0.5 text-[13.5px] text-ink-600">{warning.text}</p></div>
               <Button size="sm" variant="secondary" onClick={() => setWarning(null)}>OK</Button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-      <AutoDismiss value={warning} clear={() => setWarning(null)} />
+      <AutoDismiss value={warning && !warning.strong ? warning : null} clear={() => setWarning(null)} />
 
       {/* proctor message requiring acknowledgement */}
       <Modal open={!!pendingAck} onClose={() => {}} title={<span className="flex items-center gap-2"><BellRing size={18} className="text-amber-500" />{pendingAck?.kind === 'warning' ? 'Warning from your proctor' : 'Message from your proctor'}</span>}
@@ -420,17 +443,42 @@ export default function Exam({ attemptId }: { attemptId: string }) {
         </div>
       )}
 
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Submit your exam?"
-        footer={<><Button variant="secondary" onClick={() => setConfirm(false)}>Keep working</Button><Button variant="danger" onClick={() => { setConfirm(false); actions.submitAttempt(attemptId, 'learner'); }}>Submit final answers</Button></>}>
+      <Modal open={confirm} onClose={() => { setConfirm(false); setConfirmAck(false); }} title="Review before you submit"
+        footer={<><Button variant="secondary" onClick={() => { setConfirm(false); setConfirmAck(false); }}>Keep working</Button><Button id="confirm-submit" variant="danger" disabled={!confirmAck} onClick={() => { setConfirm(false); setConfirmAck(false); actions.submitAttempt(attemptId, 'learner'); }}>Submit final answers</Button></>}>
         <div className="grid grid-cols-3 gap-3 text-center">
           <Stat n={answeredCount} l="Answered" c="text-brand-700" />
           <Stat n={order.length - answeredCount} l="Unanswered" c={order.length - answeredCount ? 'text-red-600' : 'text-ink-900'} />
           <Stat n={markedCount} l="Marked for review" c="text-amber-600" />
         </div>
-        <p className="mt-4">Time remaining: <b className="font-mono">{hms(remaining)}</b>. After submitting you cannot change your answers.</p>
+        {order.some((id) => !(a.answers[id]?.length)) && (
+          <div className="mt-4">
+            <p className="text-[13px] font-medium text-ink-700">Not answered: click a number to go back to it</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">{order.map((id, i) => !(a.answers[id]?.length) && <button key={id} onClick={() => { setConfirm(false); setConfirmAck(false); go(i); }} className="h-7 min-w-7 rounded-md bg-red-50 px-1.5 text-[12.5px] font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">{i + 1}</button>)}</div>
+          </div>
+        )}
+        {markedCount > 0 && (
+          <div className="mt-3">
+            <p className="text-[13px] font-medium text-ink-700">Marked for review</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">{order.map((id, i) => a.marked.includes(id) && <button key={id} onClick={() => { setConfirm(false); setConfirmAck(false); go(i); }} className="h-7 min-w-7 rounded-md bg-amber-50 px-1.5 text-[12.5px] font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100">{i + 1}</button>)}</div>
+          </div>
+        )}
+        <p className="mt-4">Time remaining: <b className="font-mono">{hms(remaining)}</b>. If you do not submit, your answers are submitted automatically when time runs out.</p>
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg bg-ink-50 p-3 ring-1 ring-ink-200">
+          <input id="confirm-ack" type="checkbox" checked={confirmAck} onChange={(e) => setConfirmAck(e.target.checked)} className="mt-0.5 h-5 w-5 rounded border-ink-300 text-red-600 focus:ring-red-500" />
+          <span className="text-[14px] text-ink-700">I have finished. I understand that I <b>cannot change my answers</b> after submitting.</span>
+        </label>
       </Modal>
     </div>
   );
+}
+
+/** Tab-switch warning: counts up to the limit, and says plainly when the next one submits the exam. */
+function tabWarning(n: number, limit: number): { text: string; type: EventType; title: string; strong: boolean } {
+  if (limit <= 0) return { type: 'tab_switch', title: 'You left the exam window', text: 'Leaving the exam window is logged and your proctor is notified. Please stay on this page.', strong: false };
+  const left = limit - n;
+  if (left <= 0) return { type: 'tab_switch', title: 'Exam submitted automatically', text: `You left the exam window ${n} times (limit ${limit}). Your answers have been submitted.`, strong: true };
+  if (left === 1) return { type: 'tab_switch', title: `Final warning: tab switch ${n} of ${limit}`, text: 'One more tab switch and your exam is submitted automatically, with the answers you have now. Stay on this page.', strong: true };
+  return { type: 'tab_switch', title: `Warning: tab switch ${n} of ${limit}`, text: `You left the exam window. Your proctor has been notified. After ${limit} tab switches the exam submits automatically (${left} left).`, strong: n >= limit - 2 };
 }
 
 function AutoDismiss({ value, clear }: { value: unknown; clear: () => void }) {
@@ -489,7 +537,7 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread, context }
   // demo: the proctor is about to answer a message (a signed-in proctor opening it turns this off)
   const answered = new Set(list.map((m) => m.inReplyTo).filter(Boolean));
   const lastHuman = Math.max(0, ...list.filter((m) => m.from === 'proctor' && !m.auto && m.attemptId === attemptId).map((m) => m.at));
-  const typing = list.some((m) => m.from === 'learner' && m.attemptId === attemptId && !m.readByProctor && !answered.has(m.id) && m.at > lastHuman && s.now - m.at > 1200 && s.now - m.at < 60_000);
+  const typing = BACKEND_MODE === 'demo' && list.some((m) => m.from === 'learner' && m.attemptId === attemptId && !m.readByProctor && !answered.has(m.id) && m.at > lastHuman && s.now - m.at > 1200 && s.now - m.at < 60_000);
   useEffect(() => { if (typing && box.current) box.current.scrollTop = box.current.scrollHeight; }, [typing]);
   // scroll the thread itself; scrollIntoView would also scroll the sidebar and hide the camera panel
   useEffect(() => { if (open) { actions.markRead(list.filter((m) => !m.readByLearner).map((m) => m.id), 'learner'); if (box.current) box.current.scrollTop = box.current.scrollHeight; } }, [open, list.length]); // eslint-disable-line
@@ -499,6 +547,8 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread, context }
     const id = actions.sendMessage({ examId, attemptId, from: 'learner', fromName: name, kind: 'message', text: text.trim() });
     setText('');
     if (BACKEND_MODE === 'demo') void answerLearnerMessage(id, context()); // demo proctor (AI where available)
+    // Portal: proctors answer. If none has opened the message within 30 s, a standard answer is sent, labelled "auto-reply".
+    else void actions.serverId(id).then((real) => real && window.setTimeout(() => void answerLearnerMessage(real, context()), AUTO_REPLY_MS.live));
   };
   return (
     <div className="flex min-h-[220px] flex-1 flex-col overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80 lg:!shrink">
@@ -514,7 +564,7 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread, context }
               {list.map((m) => (
                 <div key={m.id} className={cx('flex', m.from === 'learner' ? 'justify-end' : 'justify-start')}>
                   <div className={cx('max-w-[85%] rounded-xl px-3 py-2 text-[13px]', m.from === 'learner' ? 'bg-brand-600 text-white' : m.kind === 'announcement' ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200' : m.kind === 'warning' ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-ink-100 text-ink-800')}>
-                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : m.fromName || 'Proctor'} · {fmtShort(m.at)}{m.auto && <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-700" title={m.ai ? 'Demo: written by Claude under proctoring rules' : 'Demo: standard answer sent automatically'}>{m.ai ? 'AI auto-reply' : 'auto-reply'}</span>}</p>}
+                    {m.from !== 'learner' && <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold opacity-75">{m.kind === 'announcement' && <Megaphone size={11} />}{m.kind === 'announcement' ? 'Announcement' : m.kind === 'warning' ? 'Warning' : m.fromName || 'Proctor'} · {fmtShort(m.at)}{m.auto && <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-medium text-violet-700" title={m.ai ? 'Written by Claude under proctoring rules' : 'Standard answer sent automatically because no proctor replied yet'}>{m.ai ? 'AI auto-reply' : 'auto-reply'}</span>}</p>}
                     {m.text}
                   </div>
                 </div>

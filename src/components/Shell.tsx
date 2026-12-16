@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BarChart3, BookOpen, CalendarClock, ClipboardCheck, FileText, Gauge, LayoutGrid, LogOut, Menu, RotateCcw, ScrollText, Settings2, ShieldCheck, Users, X } from 'lucide-react';
+import { BarChart3, BookOpen, CalendarClock, ClipboardCheck, FileText, Gauge, LayoutGrid, LogOut, Menu, RotateCcw, ScrollText, Settings2, ShieldCheck, Users, X, KeyRound } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { actions, me, useStore, type AdminTab, type Route } from '../lib/store';
 import { BACKEND_MODE } from '../lib/backend';
@@ -27,6 +27,7 @@ function UserChip({ dark }: { dark?: boolean }) {
         <div className={cx('text-[13px] font-semibold', dark ? 'text-white' : 'text-ink-900')}>{u.name}</div>
         <div className={cx('text-[11px] capitalize', dark ? 'text-slate-400' : 'text-ink-500')}>{u.role === 'admin' ? 'Administrator' : u.role}</div>
       </div>
+      <button onClick={() => actions.navigate({ name: 'change-password' })} title="Change password" aria-label="Change password" className={cx('ml-1 rounded-md p-1.5', dark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-ink-400 hover:bg-ink-100 hover:text-ink-700')}><KeyRound size={16} /></button>
       <button onClick={actions.logout} title="Sign out" aria-label="Sign out" className={cx('ml-1 rounded-md p-1.5', dark ? 'text-slate-400 hover:bg-white/10 hover:text-white' : 'text-ink-400 hover:bg-ink-100 hover:text-ink-700')}><LogOut size={16} /></button>
     </div>
   );

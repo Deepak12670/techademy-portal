@@ -3,20 +3,28 @@ import { useSyncExternalStore } from 'react';
 import type {
   Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
 } from './types';
-import { buildSeed, sameSet, sceneFor, shuffle, rng, DEMO, type SeedState } from '../data/seed';
+import { buildSeed, sameSet, sceneFor, shuffle, rng, type SeedState } from '../data/seed';
 import { DEFAULT_WEIGHTS, EVENT_META, riskLevel, riskScore } from './risk';
+import { BACKEND_MODE } from './backend';
+import * as Remote from './remote';
 
 /* ------------------------------------------------------------------------ *
- * DEMO BACKEND
- * Everything below emulates what the Supabase SQL functions do in production
- * (see supabase/migrations/001_schema.sql). In Demo mode it runs in the
- * browser, which is NOT secure — it exists so the product can be explored
- * without a backend. Production never trusts these client-side checks.
+ * APP STATE
+ * Two backends behind one set of actions:
+ *  - supabase (VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY set): data lives in
+ *    Supabase. Actions update the screen at once and call the database, whose
+ *    functions and row level security decide what really happens
+ *    (supabase/migrations). Realtime keeps every laptop in step.
+ *  - demo (no env vars): an in-browser emulation of the same functions with
+ *    48 simulated candidates, for the stand-alone preview. NOT secure, and
+ *    labelled as a demo throughout the UI.
  * ------------------------------------------------------------------------ */
+export const REMOTE = BACKEND_MODE === 'supabase';
 
 export type Route =
   | { name: 'home' }
   | { name: 'login' }
+  | { name: 'change-password' }
   | { name: 'learner-home' }
   | { name: 'precheck'; attemptId: string }
   | { name: 'exam'; attemptId: string }
@@ -38,13 +46,31 @@ export interface State extends SeedState {
   toasts: Toast[];
   savedAt: number;
   now: number;
+  /** demo only: passwords of demo accounts (Supabase Auth holds real ones) */
+  demoPasswords: Record<string, string>;
+  /** supabase mode: first load after sign-in still running */
+  loading?: boolean;
 }
+
+/** Demo accounts all start with this password. */
+export const DEMO_PASSWORD = 'Demo@2026';
 
 const KEY = 'techademy-demo-v2'; // bump when the seed changes so saved demos pick it up
 const TAB = Math.random().toString(36).slice(2);
 
+const emptyState = (): State => ({
+  users: [], questions: [], answerKey: {}, exams: [], attempts: {}, events: [], messages: [], audit: [], profiles: {}, liveExamStartedAt: 0,
+  weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now(), demoPasswords: {},
+});
+
 function load(): State {
-  const fresh = (): State => ({ ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now() });
+  const fresh = (): State => ({ ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now(), demoPasswords: {} });
+  if (REMOTE) {
+    // nothing is kept in the browser; the session (Supabase Auth) is restored below
+    let route: Route = { name: 'home' };
+    try { route = JSON.parse(sessionStorage.getItem(KEY + '-route') ?? 'null') ?? route; } catch { /* */ }
+    return { ...emptyState(), route: route.name === 'home' ? route : { name: 'login' }, loading: route.name !== 'home' };
+  }
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -53,7 +79,7 @@ function load(): State {
       if (Date.now() - s.savedAt < 2 * 3600_000) {
         const session = sessionStorage.getItem(KEY + '-session');
         const sess = session ? JSON.parse(session) : null;
-        return { ...s, toasts: [], now: Date.now(), currentUserId: sess?.uid ?? null, route: sess?.route ?? { name: 'home' } };
+        return { ...s, demoPasswords: s.demoPasswords ?? {}, toasts: [], now: Date.now(), currentUserId: sess?.uid ?? null, route: sess?.route ?? { name: 'home' } };
       }
     }
   } catch { /* storage unavailable: run in memory */ }
@@ -67,6 +93,7 @@ let saveTimer: number | undefined;
 function persist() {
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
+    if (REMOTE) { try { sessionStorage.setItem(KEY + '-route', JSON.stringify(state.route)); } catch { /* */ } return; }
     try {
       const { toasts: _t, currentUserId, route, ...rest } = state;
       localStorage.setItem(KEY, JSON.stringify({ ...rest, savedAt: Date.now(), currentUserId: null, route: { name: 'login' }, toasts: [] }));
@@ -93,7 +120,7 @@ function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
   b.forEach((x) => m.set(x.id, { ...m.get(x.id), ...x }));
   return [...m.values()];
 }
-try {
+if (!REMOTE) try {
   window.addEventListener('storage', (e) => {
     if (e.key !== KEY + '-ping' || !e.newValue || e.newValue.startsWith(TAB)) return;
     const raw = localStorage.getItem(KEY);
@@ -169,25 +196,62 @@ export const actions = {
     try { window.scrollTo({ top: 0 }); } catch { /* */ }
   },
 
-  /** Learner: email + exam code. Staff: company account (Google SSO in production). */
-  login(role: Role, email: string, code?: string): string | null {
+  /** Email + password for every role. The account's role decides where it lands. */
+  async login(email: string, password: string): Promise<string | null> {
+    if (REMOTE) {
+      const r = await Remote.signIn(email, password);
+      if (r.error || !r.user) return r.error ?? 'Sign-in failed.';
+      await enter(r.user);
+      return null;
+    }
     const e = email.trim().toLowerCase();
-    const u = state.users.find((x) => x.email.toLowerCase() === e && x.role === role);
-    if (!u) return role === 'learner' ? 'No registered learner with that email.' : 'This account is not registered as ' + role + '.';
-    if (role === 'learner' && code?.trim().toUpperCase() !== DEMO.examCode) return 'The exam code is not valid for this learner.';
-    const route: Route = role === 'learner' ? { name: 'learner-home' } : role === 'proctor' ? { name: 'proctor-live' } : { name: 'admin', tab: 'overview' };
-    set((s) => ({ currentUserId: u.id, route, audit: [...s.audit, { id: uid('au'), at: Date.now(), actor: u.name, role: u.role, action: 'auth.sign_in', target: u.email }] }));
+    const u = state.users.find((x) => x.email.toLowerCase() === e);
+    if (!u || (state.demoPasswords[u.id] ?? DEMO_PASSWORD) !== password) return 'Email or password is incorrect.';
+    set((s) => ({ currentUserId: u.id, route: u.mustChangePassword ? { name: 'change-password' } : homeOf(u.role), audit: [...s.audit, { id: uid('au'), at: Date.now(), actor: u.name, role: u.role, action: 'auth.sign_in', target: u.email }] }));
     return null;
   },
-  logout() { set(() => ({ currentUserId: null, route: { name: 'home' } })); },
+  /** First sign-in (or any time): the user replaces the password the admin set. */
+  async changePassword(current: string, next: string): Promise<string | null> {
+    const u = me();
+    if (!u) return 'Not signed in.';
+    if (REMOTE) {
+      const check = await Remote.signIn(u.email, current);
+      if (check.error) return 'Your current password is incorrect.';
+      const err = await Remote.changePassword(next);
+      if (err) return err;
+    } else {
+      if ((state.demoPasswords[u.id] ?? DEMO_PASSWORD) !== current) return 'Your current password is incorrect.';
+      set((s) => ({ demoPasswords: { ...s.demoPasswords, [u.id]: next }, audit: [...s.audit, audit('auth.password_change', u.email)] }));
+    }
+    set((s) => ({ users: s.users.map((x) => (x.id === u.id ? { ...x, mustChangePassword: false } : x)), route: homeOf(u.role) }));
+    return null;
+  },
+  logout() {
+    if (REMOTE) void Remote.signOut();
+    set(() => ({ currentUserId: null, route: { name: 'home' }, ...(REMOTE ? emptyState() : {}) }));
+  },
 
   setIdentity(attemptId: string, status: Attempt['identity']['status'], capturedUrl: string | undefined, simulated: boolean) {
     patchAttempt(attemptId, { identity: { status, capturedUrl, simulated } });
+    if (REMOTE) { void Remote.remote.identity(attemptId, status, capturedUrl); return; }
     if (status === 'mismatch') actions.logEvent(attemptId, 'identity_mismatch', 0, simulated, capturedUrl);
+  },
+  /** Proctor confirms or rejects the photo taken at check-in. */
+  verifyIdentity(attemptId: string, ok: boolean) {
+    patchAttempt(attemptId, (a) => ({ identity: { ...a.identity, status: ok ? 'verified' : 'mismatch' } }));
+    if (REMOTE) { void Remote.remote.proctorAction(attemptId, ok ? 'identity_verified' : 'identity_mismatch'); return; }
+    set((s) => ({ audit: [...s.audit, audit(ok ? 'identity.verified' : 'identity.mismatch', attemptId)] }));
+    if (!ok) actions.logEvent(attemptId, 'identity_mismatch', 0, false, state.attempts[attemptId]?.identity.capturedUrl);
+  },
+  /** Consent is stored per attempt (who, when, which text, browser); the exam cannot start without it. */
+  async recordConsent(attemptId: string, version: string, statement: string, ai: boolean): Promise<void> {
+    if (REMOTE) { await Remote.remote.recordConsent(attemptId, version, statement, ai); return; }
+    set((s) => ({ audit: [...s.audit, audit('consent.accept', attemptId, version + (ai ? ' +ai' : ''))] }));
   },
 
   /** Server: start_attempt(). Checks window, assigns a per-learner shuffled paper, stamps server time. */
-  startAttempt(attemptId: string): string | null {
+  async startAttempt(attemptId: string): Promise<string | null> {
+    if (REMOTE) return Remote.remote.startAttempt(attemptId);
     const a = state.attempts[attemptId];
     const exam = examOf(a);
     if (exam.status !== 'live') return 'This exam is not open.';
@@ -210,18 +274,32 @@ export const actions = {
     if (remainingSec(a, examOf(a)) <= 0) return;
     const idx = a.questionOrder.indexOf(qid);
     patchAttempt(attemptId, (x) => ({ answers: { ...x.answers, [qid]: opts }, lastActivity: `Answering question ${idx + 1}`, lastActivityAt: Date.now() }));
+    if (REMOTE) void Remote.remote.saveAnswer(attemptId, qid, opts);
   },
   setIndex(attemptId: string, i: number) {
     patchAttempt(attemptId, { currentIndex: i, lastActivity: `Viewing question ${i + 1}`, lastActivityAt: Date.now() });
+    if (REMOTE) Remote.remote.attemptState(attemptId, { current_index: i, last_activity: `Viewing question ${i + 1}` });
   },
   toggleMark(attemptId: string, qid: string) {
     patchAttempt(attemptId, (a) => ({ marked: a.marked.includes(qid) ? a.marked.filter((x) => x !== qid) : [...a.marked, qid] }));
+    if (REMOTE) Remote.remote.attemptState(attemptId, { marked: state.attempts[attemptId].marked });
+  },
+  /** Learner's browser: "still here" every 15 s, so proctors see who has dropped off. */
+  heartbeat(attemptId: string) {
+    if (REMOTE) Remote.remote.attemptState(attemptId, { online: navigator.onLine });
   },
 
   /** Server: submit_attempt(). Grades against the key the client never receives. */
   submitAttempt(attemptId: string, reason: 'learner' | 'timeout' | 'auto_rules' | 'proctor', detail?: string) {
     const a = state.attempts[attemptId];
     if (!a || a.status === 'submitted' || a.status === 'terminated') return;
+    if (REMOTE) {
+      // the database grades and closes the attempt; the screen moves on at once
+      patchAttempt(attemptId, { status: reason === 'proctor' ? 'terminated' : 'submitted', submittedAt: Date.now(), lastActivity: 'Exam submitted', lastActivityAt: Date.now() });
+      if (reason === 'proctor') void Remote.remote.proctorAction(attemptId, 'terminate', undefined, detail);
+      else if (reason === 'learner' || reason === 'timeout') void Remote.remote.submit(attemptId, reason);
+      return;
+    }
     set((s) => {
       const score = grade(a, s);
       const terminated = reason === 'proctor';
@@ -232,10 +310,20 @@ export const actions = {
     });
   },
 
-  /** Logs a proctoring event. `simulated` marks events produced by the demo simulator rather than a real detector. */
-  logEvent(attemptId: string, type: EventType, durationSec: number, simulated: boolean, dataUrl?: string) {
+  /**
+   * Logs a proctoring event. `simulated` marks events produced by the demo simulator rather than a real detector.
+   * Resolves with the tab-switch count so far (for the learner's warning) and whether the rules submitted the exam.
+   */
+  async logEvent(attemptId: string, type: EventType, durationSec: number, simulated: boolean, dataUrl?: string): Promise<{ tabSwitches: number; limit: number; autoSubmitted: boolean }> {
     const a = state.attempts[attemptId];
-    if (!a) return;
+    if (!a) return { tabSwitches: 0, limit: 0, autoSubmitted: false };
+    if (REMOTE) {
+      const local: ProctorEvent = { id: uid('ev'), attemptId, type, at: Date.now(), durationSec, severity: EVENT_META[type].severity, simulated: false, reviewed: false, snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl } };
+      set((s) => ({ events: [...s.events, local] }));
+      const r = await Remote.remote.logEvent(attemptId, type, durationSec, dataUrl);
+      if (r?.auto_submitted) patchAttempt(attemptId, { status: 'submitted', submittedAt: Date.now(), lastActivity: 'Auto-submitted (rules)' });
+      return { tabSwitches: r?.tab_switches ?? 0, limit: r?.limit ?? examOf(a).rules.tabSwitchLimit, autoSubmitted: !!r?.auto_submitted };
+    }
     const ev: ProctorEvent = {
       id: uid('ev'), attemptId, type, at: Date.now(), durationSec, severity: EVENT_META[type].severity, simulated, reviewed: false,
       snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl },
@@ -246,34 +334,50 @@ export const actions = {
 
     // exam rule: auto-submit after N tab switches
     const exam = examOf(a);
+    const n = eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length;
+    let autoSubmitted = false;
     if (type === 'tab_switch' && exam.rules.tabSwitchLimit > 0) {
-      const n = eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length;
-      if (n >= exam.rules.tabSwitchLimit && a.status === 'in_progress') actions.submitAttempt(attemptId, 'auto_rules', `${n} tab switches (limit ${exam.rules.tabSwitchLimit})`);
+      if (n >= exam.rules.tabSwitchLimit && a.status === 'in_progress') { actions.submitAttempt(attemptId, 'auto_rules', `${n} tab switches (limit ${exam.rules.tabSwitchLimit})`); autoSubmitted = true; }
     }
+    return { tabSwitches: n, limit: exam.rules.tabSwitchLimit, autoSubmitted };
   },
   setDevice(attemptId: string, p: Partial<Pick<Attempt, 'camera' | 'mic' | 'face'>>) {
     const a = state.attempts[attemptId];
     if (!a) return;
     if (Object.entries(p).every(([k, v]) => (a as unknown as Record<string, unknown>)[k] === v)) return;
     patchAttempt(attemptId, p);
+    if (REMOTE) Remote.remote.attemptState(attemptId, p);
   },
   setLiveSnap(attemptId: string, dataUrl: string) {
     patchAttempt(attemptId, { liveSnap: dataUrl, liveSnapAt: Date.now() });
+    if (REMOTE) { const a = state.attempts[attemptId]; void Remote.remote.liveSnap(attemptId, dataUrl, examOf(a).rules.snapshotSeconds || 150); }
   },
   setConnection(attemptId: string, online: boolean) {
     const a = state.attempts[attemptId];
     if (!a || a.status === 'submitted' || a.status === 'terminated' || a.status === 'not_started') return;
     patchAttempt(attemptId, { status: online ? 'in_progress' : 'disconnected', lastActivity: online ? 'Reconnected' : 'Connection lost', lastActivityAt: Date.now() });
+    if (REMOTE && online) Remote.remote.attemptState(attemptId, { online: true, last_activity: 'Reconnected' });
   },
 
   sendMessage(m: Omit<ChatMessage, 'id' | 'at' | 'readByLearner' | 'readByProctor'>) {
     const msg: ChatMessage = { ...m, id: uid('m'), at: Date.now(), readByLearner: m.from === 'learner', readByProctor: m.from !== 'learner' };
+    if (REMOTE) {
+      // shown at once; replaced by the stored row (with its real id) when the list reloads
+      set((s) => ({ messages: [...s.messages, msg] }));
+      if (m.from === 'proctor') msg.fromName = me()?.name ?? m.fromName; // stored under the signed-in proctor's own name
+      const done = Remote.remote.sendMessage(msg).then((id) => { if (id) set((s) => ({ messages: s.messages.map((x) => (x.id === msg.id ? { ...x, id } : x)) })); return id; });
+      pendingIds.set(msg.id, done);
+      return msg.id;
+    }
     set((s) => ({ messages: [...s.messages, msg], audit: m.from === 'learner' ? s.audit : [...s.audit, audit(m.kind === 'announcement' ? 'announcement.send' : m.kind === 'warning' ? 'warning.send' : 'message.send', m.attemptId ?? m.examId, m.text)] }));
     return msg.id;
   },
-  /** Demo: an automatic proctor reply to one learner message. */
+  /** The stored id of a message sent from this browser (Supabase mode); the same id in demo mode. */
+  serverId(id: string): Promise<string | undefined> { return pendingIds.get(id) ?? Promise.resolve(id); },
+  /** An automatic proctor reply to one learner message, labelled as such. */
   autoReply({ to, fromName, text, ai }: { to: ChatMessage; fromName: string; text: string; ai: boolean }) {
     if (state.messages.some((x) => x.inReplyTo === to.id)) return;
+    if (REMOTE) { void (pendingIds.get(to.id) ?? Promise.resolve(to.id)).then((id) => id && Remote.remote.autoReply(id, text, ai)); return; }
     const msg: ChatMessage = { id: uid('m'), examId: to.examId, attemptId: to.attemptId, from: 'proctor', fromName, kind: 'message', text, at: Date.now(), readByLearner: false, readByProctor: true, auto: true, ai, inReplyTo: to.id };
     set((s) => ({ messages: [...s.messages, msg] }));
   },
@@ -281,30 +385,40 @@ export const actions = {
     const key = who === 'learner' ? 'readByLearner' : 'readByProctor';
     if (!state.messages.some((m) => ids.includes(m.id) && !m[key])) return;
     set((s) => ({ messages: s.messages.map((m) => (ids.includes(m.id) ? { ...m, [key]: true } : m)) }));
+    if (REMOTE) void Remote.remote.markRead(ids.filter((i) => !i.startsWith('m-')), who);
   },
-  ack(id: string) { set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, acked: true, readByLearner: true } : m)) })); },
+  ack(id: string) {
+    set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, acked: true, readByLearner: true } : m)) }));
+    if (REMOTE) void Remote.remote.ack(id);
+  },
 
   reviewEvent(id: string, reviewed = true) {
+    if (REMOTE) void Remote.remote.reviewEvents([id], reviewed);
     set((s) => ({ events: s.events.map((e) => (e.id === id ? { ...e, reviewed } : e)), audit: [...s.audit, audit('event.review', id)] }));
   },
   reviewAllFor(attemptId: string) {
+    if (REMOTE) void Remote.remote.reviewEvents(state.events.filter((e) => e.attemptId === attemptId && !e.reviewed).map((e) => e.id), true);
     set((s) => ({ events: s.events.map((e) => (e.attemptId === attemptId ? { ...e, reviewed: true } : e)), audit: [...s.audit, audit('event.review_all', attemptId)] }));
   },
   flag(attemptId: string, flagged: boolean) {
     patchAttempt(attemptId, { flagged });
+    if (REMOTE) { void Remote.remote.proctorAction(attemptId, flagged ? 'flag' : 'unflag'); return; }
     set((s) => ({ audit: [...s.audit, audit(flagged ? 'attempt.flag' : 'attempt.unflag', attemptId)] }));
   },
   addNote(attemptId: string, text: string) {
     const u = me();
     patchAttempt(attemptId, (a) => ({ notes: [...a.notes, { by: u?.name ?? 'Proctor', at: Date.now(), text }] }));
+    if (REMOTE) { void Remote.remote.addNote(attemptId, text); return; }
     set((s) => ({ audit: [...s.audit, audit('note.add', attemptId)] }));
   },
   pause(attemptId: string, on: boolean) {
+    if (REMOTE) void Remote.remote.proctorAction(attemptId, on ? 'pause' : 'resume');
     patchAttempt(attemptId, (a) => on ? { pausedAt: Date.now(), lastActivity: 'Timer paused by proctor' } : { pausedAt: undefined, pausedMs: a.pausedMs + (a.pausedAt ? Date.now() - a.pausedAt : 0), lastActivity: 'Timer resumed' });
     set((s) => ({ audit: [...s.audit, audit(on ? 'attempt.pause' : 'attempt.resume_timer', attemptId)] }));
   },
   extraTime(attemptId: string, minutes: number) {
     patchAttempt(attemptId, (a) => ({ extraSec: a.extraSec + minutes * 60 }));
+    if (REMOTE) { void Remote.remote.proctorAction(attemptId, 'extra_time', minutes); return; }
     set((s) => ({ audit: [...s.audit, audit('attempt.extra_time', attemptId, `+${minutes} min`)] }));
   },
 
@@ -312,31 +426,48 @@ export const actions = {
   decide(attemptId: string, value: Decision, reason: string, note: string) {
     const u = me();
     patchAttempt(attemptId, { decision: { value, reason, note, by: u?.name ?? 'Proctor', at: Date.now() } });
+    if (REMOTE) { void Remote.remote.decide(attemptId, value, reason, note); return; }
     set((s) => ({ audit: [...s.audit, audit('decision.' + value, attemptId, reason)] }));
   },
 
   saveExam(e: Exam) {
+    if (REMOTE) void Remote.remote.saveExam(e);
     set((s) => ({ exams: s.exams.some((x) => x.id === e.id) ? s.exams.map((x) => (x.id === e.id ? e : x)) : [...s.exams, e], audit: [...s.audit, audit('exam.save', e.id, e.title)] }));
   },
   deleteExam(id: string) {
+    if (REMOTE) void Remote.remote.deleteExam(id);
     set((s) => ({ exams: s.exams.filter((x) => x.id !== id), audit: [...s.audit, audit('exam.delete', id)] }));
   },
   releaseResults(examId: string, released: boolean) {
+    if (REMOTE) void Remote.remote.releaseResults(examId, released);
     set((s) => ({ exams: s.exams.map((x) => (x.id === examId ? { ...x, resultsReleased: released } : x)), audit: [...s.audit, audit(released ? 'results.release' : 'results.withdraw', examId)] }));
   },
   saveQuestion(q: Question, key: string[]) {
+    if (REMOTE) void Remote.remote.saveQuestion(q, key);
     set((s) => ({
       questions: s.questions.some((x) => x.id === q.id) ? s.questions.map((x) => (x.id === q.id ? q : x)) : [...s.questions, q],
       answerKey: { ...s.answerKey, [q.id]: key }, audit: [...s.audit, audit('question.save', q.id)],
     }));
   },
-  addUser(u: User) {
-    set((s) => ({ users: [...s.users, u], audit: [...s.audit, audit('user.create', u.email, u.role)] }));
+  /** Demo only. With Supabase, accounts are created by the admin API (see Admin → Learners / Proctors). */
+  addUser(u: User, password?: string) {
+    set((s) => ({ users: [...s.users, u], demoPasswords: password ? { ...s.demoPasswords, [u.id]: password } : s.demoPasswords, audit: [...s.audit, audit('user.create', u.email, u.role)] }));
   },
-  setWeights(w: RiskWeights) { set((s) => ({ weights: w, audit: [...s.audit, audit('settings.weights', 'risk')] })); },
+  /** Demo only: update a learner's details (and optionally set a new password that must be changed at next sign-in). */
+  updateUser(id: string, p: Partial<User>, password?: string) {
+    set((s) => ({
+      users: s.users.map((u) => (u.id === id ? { ...u, ...p, ...(password ? { mustChangePassword: true } : {}) } : u)),
+      demoPasswords: password ? { ...s.demoPasswords, [id]: password } : s.demoPasswords,
+      audit: [...s.audit, audit(password ? 'user.password_set' : 'user.update', s.users.find((u) => u.id === id)?.email ?? id)],
+    }));
+  },
+  setWeights(w: RiskWeights) {
+    if (REMOTE) void Remote.remote.setWeights(w);
+    set((s) => ({ weights: w, audit: [...s.audit, audit('settings.weights', 'risk')] }));
+  },
   resetDemo() {
     try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY + '-session'); } catch { /* */ }
-    state = { ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now() };
+    state = { ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now(), demoPasswords: {} };
     listeners.forEach((l) => l());
   },
 };
@@ -446,6 +577,33 @@ function isLeader() {
 }
 
 window.setInterval(() => {
-  if (isLeader()) simTick();
+  if (!REMOTE && isLeader()) simTick();
   set(() => ({ now: Date.now() }));
 }, 2500);
+
+/* ------------------------- Supabase session ------------------------------ */
+const pendingIds = new Map<string, Promise<string | undefined>>();
+
+function homeOf(role: Role): Route {
+  return role === 'learner' ? { name: 'learner-home' } : role === 'proctor' ? { name: 'proctor-live' } : { name: 'admin', tab: 'overview' };
+}
+
+/** After sign-in or a restored session: load everything this user may see and follow changes live. */
+async function enter(u: User, keepRoute = false) {
+  set((s) => ({ users: [u], currentUserId: u.id, loading: true, route: u.mustChangePassword ? { name: 'change-password' } : keepRoute && s.route.name !== 'login' && s.route.name !== 'home' ? s.route : homeOf(u.role) }));
+  await Remote.hydrate();
+  Remote.startLive();
+  set(() => ({ loading: false }));
+}
+
+if (REMOTE) {
+  Remote.connect({
+    get: () => state,
+    set: (fn) => set(fn),
+    error: (title, body) => toast({ tone: 'danger', title, body }),
+  });
+  void Remote.restore().then((u) => {
+    if (u) void enter(u, true);
+    else set((s) => ({ loading: false, route: s.route.name === 'home' ? s.route : { name: 'login' } }));
+  });
+}

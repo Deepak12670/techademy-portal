@@ -61,7 +61,7 @@ export default function Landing() {
             <button onClick={go} className="group inline-flex h-12 items-center gap-2 rounded-xl px-6 text-[15px] font-semibold text-[#1a0d03] shadow-[0_0_40px_-8px_rgba(245,118,26,.75)] transition hover:brightness-110" style={{ background: ORANGE }}>
               {signedIn ? 'Go to dashboard' : 'Sign in'} <ArrowRight size={17} className="transition group-hover:translate-x-0.5" />
             </button>
-            <button onClick={go} className="inline-flex h-12 items-center rounded-xl px-6 text-[15px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/5">Try the demo exam</button>
+            {BACKEND_MODE === 'demo' && <button onClick={go} className="inline-flex h-12 items-center rounded-xl px-6 text-[15px] font-medium text-white ring-1 ring-white/15 transition hover:bg-white/5">Try the demo exam</button>}
           </motion.div>
 
           <motion.dl className="mt-14 grid w-full max-w-3xl grid-cols-3 divide-x divide-white/10 rounded-2xl bg-white/[0.03] py-5 ring-1 ring-white/10"

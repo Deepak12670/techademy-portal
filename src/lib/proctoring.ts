@@ -59,7 +59,9 @@ export function snapshot(video: HTMLVideoElement | null, quality = 0.6): string 
 export interface FaceReading { faces: number; yaw: number | null; ts: number }
 
 /**
- * MediaPipe Face Detector (BlazeFace short range), loaded lazily from a CDN.
+ * MediaPipe Face Detector (BlazeFace short range), loaded lazily. The hosted
+ * portal serves the model and runtime itself (/mediapipe, copied at build
+ * time); the single-file demo build loads them from the public CDNs.
  * Head direction is *estimated* from nose position between the eyes — good
  * enough to flag "looking away", not a gaze tracker.
  */
@@ -76,11 +78,12 @@ export function useFaceDetector(video: HTMLVideoElement | null, enabled: boolean
     (async () => {
       try {
         const vision = await import('@mediapipe/tasks-vision');
-        const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-        detector = (await vision.FaceDetector.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'GPU' },
-          runningMode: 'VIDEO', minDetectionConfidence: 0.55,
-        })) as unknown as typeof detector;
+        const local = import.meta.env.MODE !== 'single';
+        const fileset = await vision.FilesetResolver.forVisionTasks(local ? '/mediapipe/wasm' : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+        const model = local ? '/mediapipe/blaze_face_short_range.tflite' : 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+        const make = (delegate: 'GPU' | 'CPU') => vision.FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', minDetectionConfidence: 0.55 });
+        // GPU where the browser offers it; CPU otherwise (still fast enough at 2-3 checks a second)
+        detector = (await make('GPU').catch(() => make('CPU'))) as unknown as typeof detector;
         if (stop) return;
         setStatus('running');
         let last = 0;
@@ -103,7 +106,8 @@ export function useFaceDetector(video: HTMLVideoElement | null, enabled: boolean
           raf.current = requestAnimationFrame(loop);
         };
         raf.current = requestAnimationFrame(loop);
-      } catch {
+      } catch (e) {
+        console.warn('[face detection] not available:', e);
         if (!stop) setStatus('unavailable');
       }
     })();

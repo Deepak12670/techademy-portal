@@ -5,9 +5,13 @@ export interface User {
   name: string;
   email: string;
   role: Role;
-  candidateId?: string; // learners only
+  candidateId?: string; // learners: Learner ID as printed on the ID card
   batch?: string;
   avatarHue?: number;
+  phone?: string; // learners: 10 digits
+  photoPath?: string; // learners: registered photo (Storage, bucket learner-photos)
+  photoUrl?: string; // short-lived signed URL for photoPath, or a data URL in demo mode
+  mustChangePassword?: boolean; // set when an admin sets the password; cleared when the user sets their own
 }
 
 export type QType = 'single' | 'multi';
@@ -112,7 +116,7 @@ export interface Attempt {
   marked: string[];
   score?: number; // percent
   flagged: boolean;
-  identity: { status: 'verified' | 'mismatch' | 'pending' | 'not_checked'; capturedUrl?: string; simulated: boolean };
+  identity: { status: 'verified' | 'mismatch' | 'pending' | 'not_checked'; capturedUrl?: string; path?: string; simulated: boolean };
   camera: 'on' | 'off' | 'blocked';
   mic: 'on' | 'off' | 'blocked';
   face: 'ok' | 'none' | 'multiple' | 'away' | 'unknown';

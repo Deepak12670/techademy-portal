@@ -4,6 +4,8 @@ import { actions, getState, useStore, me, type Route } from './lib/store';
 import { Toasts } from './components/ui';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
+import { Loader2 } from 'lucide-react';
 import Landing from './pages/Landing';
 import LearnerHome from './pages/learner/Home';
 import Precheck from './pages/learner/Precheck';
@@ -19,6 +21,7 @@ import type { Role } from './lib/types';
 const ALLOWED: Record<Route['name'], Role[]> = {
   home: ['learner', 'proctor', 'admin'],
   login: ['learner', 'proctor', 'admin'],
+  'change-password': ['learner', 'proctor', 'admin'],
   'learner-home': ['learner'], precheck: ['learner'], exam: ['learner'], 'learner-done': ['learner'],
   'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'],
   admin: ['admin'],
@@ -36,9 +39,11 @@ function fromHash(h: string): Route | null {
   if (!name) return null;
   if (name.startsWith('admin-')) return { name: 'admin', tab: name.slice(6) as never };
   if (id && ['precheck', 'exam', 'learner-done', 'proctor-monitor', 'proctor-review'].includes(name)) return { name, attemptId: id } as Route;
-  if (['home', 'login', 'learner-home', 'proctor-live', 'proctor-queue'].includes(name)) return { name } as Route;
+  if (['home', 'login', 'change-password', 'learner-home', 'proctor-live', 'proctor-queue'].includes(name)) return { name } as Route;
   return null;
 }
+
+const INITIAL_HASH = typeof location !== 'undefined' ? location.hash : ''; // read before the first render rewrites it
 
 function home(role: Role): Route {
   return role === 'learner' ? { name: 'learner-home' } : role === 'proctor' ? { name: 'proctor-live' } : { name: 'admin', tab: 'overview' };
@@ -55,6 +60,9 @@ export default function App() {
     if (location.hash !== h) { try { history.replaceState(null, '', h); } catch { /* sandboxed */ } }
   }, [r]);
   useEffect(() => {
+    // open the page named in the address (e.g. a bookmarked #login) on first load
+    const first = fromHash(INITIAL_HASH);
+    if (first && toHash(first) !== toHash(getState().route)) actions.navigate(first);
     const on = () => { const nr = fromHash(location.hash); if (nr && toHash(nr) !== toHash(getState().route)) actions.navigate(nr); };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
@@ -65,6 +73,14 @@ export default function App() {
   if (!user) view = r.name === 'login' ? r : { name: 'home' };
   else if (r.name === 'home') view = r; // the homepage is open to everyone, signed in or not
   else if (r.name === 'login' || !ALLOWED[r.name].includes(user.role)) view = home(user.role);
+  if (user?.mustChangePassword && view.name !== 'home') view = { name: 'change-password' }; // first sign-in: set your own password
+  if (s.loading && (user || r.name !== 'home')) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-white text-ink-500">
+        <p className="flex items-center gap-2 text-sm"><Loader2 size={18} className="animate-spin text-brand-600" />Loading your portal…</p>
+      </div>
+    );
+  }
   if (user && 'attemptId' in view && !s.attempts[view.attemptId]) view = home(user.role);
   if (user?.role === 'learner' && 'attemptId' in view && s.attempts[view.attemptId].userId !== user.id) view = home('learner');
 
@@ -72,6 +88,7 @@ export default function App() {
     switch (view.name) {
       case 'home': return <Landing />;
       case 'login': return <Login />;
+      case 'change-password': return <ChangePassword />;
       case 'learner-home': return <LearnerHome />;
       case 'precheck': return <Precheck attemptId={view.attemptId} />;
       case 'exam': return <Exam attemptId={view.attemptId} />;

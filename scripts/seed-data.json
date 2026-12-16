@@ -1,0 +1,1062 @@
+{
+ "questions": [
+  {
+   "id": "Q101",
+   "domain": "EC2",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "A batch workload runs for 3 hours every night, can be interrupted and restarted at any time, and must be as cheap as possible. Which EC2 purchasing option fits best?",
+   "options": [
+    {
+     "id": "A",
+     "text": "On-Demand Instances"
+    },
+    {
+     "id": "B",
+     "text": "Spot Instances"
+    },
+    {
+     "id": "C",
+     "text": "Dedicated Hosts"
+    },
+    {
+     "id": "D",
+     "text": "Reserved Instances with a 3-year term"
+    }
+   ]
+  },
+  {
+   "id": "Q102",
+   "domain": "EC2",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "An instance must download a configuration script and install packages the first time it boots. Where should this be defined?",
+   "options": [
+    {
+     "id": "A",
+     "text": "In the instance metadata tags"
+    },
+    {
+     "id": "B",
+     "text": "In the instance user data"
+    },
+    {
+     "id": "C",
+     "text": "In an Elastic IP association"
+    },
+    {
+     "id": "D",
+     "text": "In the security group description"
+    }
+   ]
+  },
+  {
+   "id": "Q103",
+   "domain": "EC2",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Medium",
+   "selectCount": 2,
+   "text": "A web tier must keep running if one Availability Zone fails, and scale out during traffic peaks. Which TWO components are required?",
+   "options": [
+    {
+     "id": "A",
+     "text": "An Auto Scaling group spanning at least two Availability Zones"
+    },
+    {
+     "id": "B",
+     "text": "A placement group of type cluster"
+    },
+    {
+     "id": "C",
+     "text": "A load balancer that distributes traffic across the Availability Zones"
+    },
+    {
+     "id": "D",
+     "text": "A single larger instance type"
+    },
+    {
+     "id": "E",
+     "text": "An instance store volume"
+    }
+   ]
+  },
+  {
+   "id": "Q104",
+   "domain": "EC2",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Hard",
+   "text": "Review the launch template snippet below. What happens to the root volume when the instance is terminated?",
+   "code": {
+    "lang": "json",
+    "body": "{\n  \"BlockDeviceMappings\": [{\n    \"DeviceName\": \"/dev/xvda\",\n    \"Ebs\": {\n      \"VolumeSize\": 50,\n      \"VolumeType\": \"gp3\",\n      \"DeleteOnTermination\": false\n    }\n  }]\n}"
+   },
+   "options": [
+    {
+     "id": "A",
+     "text": "The volume is deleted with the instance"
+    },
+    {
+     "id": "B",
+     "text": "The volume is kept and remains in the available state"
+    },
+    {
+     "id": "C",
+     "text": "The volume is converted to a snapshot automatically"
+    },
+    {
+     "id": "D",
+     "text": "Termination fails until the volume is detached"
+    }
+   ]
+  },
+  {
+   "id": "Q105",
+   "domain": "S3",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "Which storage class is the most cost-effective for objects that are accessed less than once a year and can tolerate retrieval times of up to 12 hours?",
+   "options": [
+    {
+     "id": "A",
+     "text": "S3 Standard"
+    },
+    {
+     "id": "B",
+     "text": "S3 Standard-Infrequent Access"
+    },
+    {
+     "id": "C",
+     "text": "S3 Glacier Deep Archive"
+    },
+    {
+     "id": "D",
+     "text": "S3 One Zone-Infrequent Access"
+    }
+   ]
+  },
+  {
+   "id": "Q106",
+   "domain": "S3",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "A team must be able to recover objects that are accidentally overwritten or deleted in a bucket. What should be enabled?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Transfer Acceleration"
+    },
+    {
+     "id": "B",
+     "text": "Versioning"
+    },
+    {
+     "id": "C",
+     "text": "Static website hosting"
+    },
+    {
+     "id": "D",
+     "text": "Requester Pays"
+    }
+   ]
+  },
+  {
+   "id": "Q107",
+   "domain": "S3",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Hard",
+   "selectCount": 2,
+   "text": "The bucket policy below is attached to a bucket. Which TWO statements are true?",
+   "code": {
+    "lang": "json",
+    "body": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\n    \"Effect\": \"Deny\",\n    \"Principal\": \"*\",\n    \"Action\": \"s3:*\",\n    \"Resource\": [\"arn:aws:s3:::reports-bucket\", \"arn:aws:s3:::reports-bucket/*\"],\n    \"Condition\": { \"Bool\": { \"aws:SecureTransport\": \"false\" } }\n  }]\n}"
+   },
+   "options": [
+    {
+     "id": "A",
+     "text": "Requests made over plain HTTP are denied"
+    },
+    {
+     "id": "B",
+     "text": "The policy grants public read access to all objects"
+    },
+    {
+     "id": "C",
+     "text": "Requests over HTTPS are still subject to other policies that allow or deny them"
+    },
+    {
+     "id": "D",
+     "text": "The policy encrypts all new objects with SSE-KMS"
+    },
+    {
+     "id": "E",
+     "text": "The policy only applies to the bucket owner"
+    }
+   ]
+  },
+  {
+   "id": "Q108",
+   "domain": "S3",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "Log files must move to a cheaper storage class after 30 days and be deleted after 365 days, without any custom code. What should be used?",
+   "options": [
+    {
+     "id": "A",
+     "text": "S3 Lifecycle rules"
+    },
+    {
+     "id": "B",
+     "text": "S3 Event Notifications with Lambda"
+    },
+    {
+     "id": "C",
+     "text": "S3 Object Lock"
+    },
+    {
+     "id": "D",
+     "text": "Cross-Region Replication"
+    }
+   ]
+  },
+  {
+   "id": "Q109",
+   "domain": "IAM",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "An application on an EC2 instance needs to read from a DynamoDB table. What is the most secure way to give it credentials?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Store an access key in the application config file"
+    },
+    {
+     "id": "B",
+     "text": "Attach an IAM role to the instance through an instance profile"
+    },
+    {
+     "id": "C",
+     "text": "Use the root user access keys"
+    },
+    {
+     "id": "D",
+     "text": "Embed credentials in the AMI"
+    }
+   ]
+  },
+  {
+   "id": "Q110",
+   "domain": "IAM",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "An identity-based policy allows s3:DeleteObject, and a permissions boundary attached to the same user does not include it. What is the result?",
+   "options": [
+    {
+     "id": "A",
+     "text": "The delete is allowed because an identity policy allows it"
+    },
+    {
+     "id": "B",
+     "text": "The delete is denied because the action is outside the permissions boundary"
+    },
+    {
+     "id": "C",
+     "text": "The delete is allowed only from the console"
+    },
+    {
+     "id": "D",
+     "text": "The result depends on the bucket region"
+    }
+   ]
+  },
+  {
+   "id": "Q111",
+   "domain": "IAM",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Medium",
+   "selectCount": 2,
+   "text": "Which TWO practices are recommended for protecting the root user of an account?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Enable multi-factor authentication"
+    },
+    {
+     "id": "B",
+     "text": "Use the root user for daily administration"
+    },
+    {
+     "id": "C",
+     "text": "Avoid creating access keys for the root user"
+    },
+    {
+     "id": "D",
+     "text": "Share the root password with the operations team"
+    },
+    {
+     "id": "E",
+     "text": "Disable CloudTrail to reduce noise"
+    }
+   ]
+  },
+  {
+   "id": "Q112",
+   "domain": "IAM",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Hard",
+   "text": "Which policy element lets a role in Account B be assumed by users in Account A?",
+   "options": [
+    {
+     "id": "A",
+     "text": "A trust policy on the role naming Account A as principal"
+    },
+    {
+     "id": "B",
+     "text": "An inline policy on the users in Account B"
+    },
+    {
+     "id": "C",
+     "text": "An S3 bucket policy in Account A"
+    },
+    {
+     "id": "D",
+     "text": "A service control policy that allows iam:PassRole"
+    }
+   ]
+  },
+  {
+   "id": "Q113",
+   "domain": "VPC",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "Instances in a private subnet need outbound internet access for software updates but must not accept inbound connections from the internet. What should be added?",
+   "options": [
+    {
+     "id": "A",
+     "text": "An internet gateway route in the private subnet"
+    },
+    {
+     "id": "B",
+     "text": "A NAT gateway in a public subnet and a route to it"
+    },
+    {
+     "id": "C",
+     "text": "An Elastic IP on each private instance"
+    },
+    {
+     "id": "D",
+     "text": "A VPC peering connection"
+    }
+   ]
+  },
+  {
+   "id": "Q114",
+   "domain": "VPC",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "Which statement correctly compares security groups and network ACLs?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Security groups are stateless; network ACLs are stateful"
+    },
+    {
+     "id": "B",
+     "text": "Security groups are stateful and support allow rules only; network ACLs are stateless and support allow and deny rules"
+    },
+    {
+     "id": "C",
+     "text": "Both support deny rules and are evaluated in number order"
+    },
+    {
+     "id": "D",
+     "text": "Network ACLs are attached to instances; security groups to subnets"
+    }
+   ]
+  },
+  {
+   "id": "Q115",
+   "domain": "VPC",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Hard",
+   "selectCount": 2,
+   "text": "A Lambda function in a VPC must read objects from S3 privately, without traversing the internet. Which TWO options achieve this?",
+   "options": [
+    {
+     "id": "A",
+     "text": "A gateway VPC endpoint for S3 with a route table entry"
+    },
+    {
+     "id": "B",
+     "text": "An interface VPC endpoint for S3"
+    },
+    {
+     "id": "C",
+     "text": "An internet gateway attached to the VPC"
+    },
+    {
+     "id": "D",
+     "text": "A Direct Connect public virtual interface"
+    },
+    {
+     "id": "E",
+     "text": "Moving the function to a public subnet"
+    }
+   ]
+  },
+  {
+   "id": "Q116",
+   "domain": "Lambda",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "What is the maximum execution timeout that can be configured for a single Lambda invocation?",
+   "options": [
+    {
+     "id": "A",
+     "text": "5 minutes"
+    },
+    {
+     "id": "B",
+     "text": "15 minutes"
+    },
+    {
+     "id": "C",
+     "text": "60 minutes"
+    },
+    {
+     "id": "D",
+     "text": "There is no limit"
+    }
+   ]
+  },
+  {
+   "id": "Q117",
+   "domain": "Lambda",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "The handler below is invoked thousands of times per minute and is slow on every call. What change improves performance most?",
+   "code": {
+    "lang": "python",
+    "body": "import boto3\n\ndef handler(event, context):\n    client = boto3.client(\"dynamodb\")   # created on every call\n    item = client.get_item(\n        TableName=\"orders\",\n        Key={\"id\": {\"S\": event[\"id\"]}}\n    )\n    return item.get(\"Item\")"
+   },
+   "options": [
+    {
+     "id": "A",
+     "text": "Increase the timeout to 15 minutes"
+    },
+    {
+     "id": "B",
+     "text": "Create the client outside the handler so it is reused across invocations"
+    },
+    {
+     "id": "C",
+     "text": "Use a larger deployment package"
+    },
+    {
+     "id": "D",
+     "text": "Disable concurrency"
+    }
+   ]
+  },
+  {
+   "id": "Q118",
+   "domain": "Lambda",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Medium",
+   "selectCount": 2,
+   "text": "Which TWO services can invoke a Lambda function directly as an event source?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Amazon S3 event notifications"
+    },
+    {
+     "id": "B",
+     "text": "Amazon SQS"
+    },
+    {
+     "id": "C",
+     "text": "An EBS volume"
+    },
+    {
+     "id": "D",
+     "text": "A NAT gateway"
+    },
+    {
+     "id": "E",
+     "text": "A security group"
+    }
+   ]
+  },
+  {
+   "id": "Q119",
+   "domain": "CloudWatch",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "Which feature notifies the operations team when average CPU utilisation stays above 80% for 10 minutes?",
+   "options": [
+    {
+     "id": "A",
+     "text": "A CloudWatch alarm with an SNS action"
+    },
+    {
+     "id": "B",
+     "text": "A CloudWatch Logs subscription filter"
+    },
+    {
+     "id": "C",
+     "text": "AWS Config rule"
+    },
+    {
+     "id": "D",
+     "text": "A VPC Flow Log"
+    }
+   ]
+  },
+  {
+   "id": "Q120",
+   "domain": "CloudWatch",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "Memory utilisation of EC2 instances must be monitored. Why is it missing from the default metrics?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Memory is an OS-level metric and needs the CloudWatch agent"
+    },
+    {
+     "id": "B",
+     "text": "It is only available with detailed monitoring"
+    },
+    {
+     "id": "C",
+     "text": "It is only available for Windows instances"
+    },
+    {
+     "id": "D",
+     "text": "It must be requested from support"
+    }
+   ]
+  },
+  {
+   "id": "Q121",
+   "domain": "CloudWatch",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Hard",
+   "text": "An application writes JSON logs. The team wants a metric counting log lines where \"level\" is \"ERROR\". What is the simplest approach?",
+   "code": {
+    "lang": "json",
+    "body": "{\"ts\":\"2026-12-15T10:02:11Z\",\"level\":\"ERROR\",\"msg\":\"payment timeout\",\"orderId\":\"A-4417\"}"
+   },
+   "options": [
+    {
+     "id": "A",
+     "text": "Create a metric filter on the log group"
+    },
+    {
+     "id": "B",
+     "text": "Export logs to S3 and query them nightly"
+    },
+    {
+     "id": "C",
+     "text": "Install a third-party agent"
+    },
+    {
+     "id": "D",
+     "text": "Enable detailed monitoring"
+    }
+   ]
+  },
+  {
+   "id": "Q122",
+   "domain": "RDS",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Easy",
+   "text": "A production database must fail over automatically to a standby in another Availability Zone. Which RDS feature provides this?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Read replicas"
+    },
+    {
+     "id": "B",
+     "text": "Multi-AZ deployment"
+    },
+    {
+     "id": "C",
+     "text": "Automated backups"
+    },
+    {
+     "id": "D",
+     "text": "Performance Insights"
+    }
+   ]
+  },
+  {
+   "id": "Q123",
+   "domain": "RDS",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Medium",
+   "selectCount": 2,
+   "text": "A reporting workload is slowing down the primary database. Which TWO actions reduce load on the primary?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Create a read replica and point reports to it"
+    },
+    {
+     "id": "B",
+     "text": "Cache frequent query results with an in-memory cache"
+    },
+    {
+     "id": "C",
+     "text": "Disable automated backups"
+    },
+    {
+     "id": "D",
+     "text": "Move the database to a public subnet"
+    },
+    {
+     "id": "E",
+     "text": "Reduce the storage size"
+    }
+   ]
+  },
+  {
+   "id": "Q124",
+   "domain": "ELB",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Medium",
+   "text": "Requests to /api/* must go to one target group and /images/* to another. Which load balancer supports this?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Network Load Balancer"
+    },
+    {
+     "id": "B",
+     "text": "Application Load Balancer with path-based routing rules"
+    },
+    {
+     "id": "C",
+     "text": "Classic Load Balancer"
+    },
+    {
+     "id": "D",
+     "text": "Gateway Load Balancer"
+    }
+   ]
+  },
+  {
+   "id": "Q125",
+   "domain": "ELB",
+   "type": "single",
+   "marks": 2,
+   "difficulty": "Hard",
+   "text": "A gaming service needs ultra-low latency TCP/UDP load balancing and a static IP address per Availability Zone. Which option fits?",
+   "options": [
+    {
+     "id": "A",
+     "text": "Application Load Balancer"
+    },
+    {
+     "id": "B",
+     "text": "Network Load Balancer"
+    },
+    {
+     "id": "C",
+     "text": "Classic Load Balancer"
+    },
+    {
+     "id": "D",
+     "text": "Amazon CloudFront"
+    }
+   ]
+  },
+  {
+   "id": "Q126",
+   "domain": "ELB",
+   "type": "multi",
+   "marks": 3,
+   "difficulty": "Medium",
+   "selectCount": 2,
+   "text": "Targets behind a load balancer are marked unhealthy, although the application works. Which TWO causes are most likely?",
+   "options": [
+    {
+     "id": "A",
+     "text": "The security group of the targets does not allow traffic from the load balancer"
+    },
+    {
+     "id": "B",
+     "text": "The health check path returns a non-2xx status"
+    },
+    {
+     "id": "C",
+     "text": "The load balancer has cross-zone load balancing enabled"
+    },
+    {
+     "id": "D",
+     "text": "The targets use gp3 volumes"
+    },
+    {
+     "id": "E",
+     "text": "CloudWatch detailed monitoring is off"
+    }
+   ]
+  }
+ ],
+ "answerKey": {
+  "Q101": [
+   "B"
+  ],
+  "Q102": [
+   "B"
+  ],
+  "Q103": [
+   "A",
+   "C"
+  ],
+  "Q104": [
+   "B"
+  ],
+  "Q105": [
+   "C"
+  ],
+  "Q106": [
+   "B"
+  ],
+  "Q107": [
+   "A",
+   "C"
+  ],
+  "Q108": [
+   "A"
+  ],
+  "Q109": [
+   "B"
+  ],
+  "Q110": [
+   "B"
+  ],
+  "Q111": [
+   "A",
+   "C"
+  ],
+  "Q112": [
+   "A"
+  ],
+  "Q113": [
+   "B"
+  ],
+  "Q114": [
+   "B"
+  ],
+  "Q115": [
+   "A",
+   "B"
+  ],
+  "Q116": [
+   "B"
+  ],
+  "Q117": [
+   "B"
+  ],
+  "Q118": [
+   "A",
+   "B"
+  ],
+  "Q119": [
+   "A"
+  ],
+  "Q120": [
+   "A"
+  ],
+  "Q121": [
+   "A"
+  ],
+  "Q122": [
+   "B"
+  ],
+  "Q123": [
+   "A",
+   "B"
+  ],
+  "Q124": [
+   "B"
+  ],
+  "Q125": [
+   "B"
+  ],
+  "Q126": [
+   "A",
+   "B"
+  ]
+ },
+ "exams": [
+  {
+   "id": "EX-2412",
+   "code": "SAA-P01",
+   "title": "Techademy Cloud Solutions Architect \u2013 Associate (Practice)",
+   "batch": "CC-2026-B4",
+   "windowStart": "00:00",
+   "windowEnd": "23:59",
+   "durationMin": 60,
+   "questionIds": [
+    "Q101",
+    "Q102",
+    "Q103",
+    "Q104",
+    "Q105",
+    "Q106",
+    "Q107",
+    "Q108",
+    "Q109",
+    "Q110",
+    "Q111",
+    "Q112",
+    "Q113",
+    "Q114",
+    "Q115",
+    "Q116",
+    "Q117",
+    "Q118",
+    "Q119",
+    "Q120",
+    "Q121",
+    "Q122",
+    "Q123",
+    "Q124",
+    "Q125",
+    "Q126"
+   ],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": true,
+    "fullscreen": true,
+    "tabSwitchLimit": 5,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "live",
+   "passMark": 70,
+   "dayOffset": 0
+  },
+  {
+   "id": "EX-2398",
+   "code": "CPF-M02",
+   "title": "Techademy Cloud Practitioner Foundations",
+   "batch": "CC-2026-B4",
+   "windowStart": "10:00",
+   "windowEnd": "13:00",
+   "durationMin": 45,
+   "questionIds": [
+    "Q101",
+    "Q102",
+    "Q103",
+    "Q104",
+    "Q105",
+    "Q106",
+    "Q107",
+    "Q108",
+    "Q109",
+    "Q110",
+    "Q111",
+    "Q112",
+    "Q113",
+    "Q114",
+    "Q115",
+    "Q116",
+    "Q117",
+    "Q118",
+    "Q119",
+    "Q120"
+   ],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": true,
+    "fullscreen": true,
+    "tabSwitchLimit": 3,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "closed",
+   "passMark": 65,
+   "dayOffset": -7
+  },
+  {
+   "id": "EX-2420",
+   "code": "DVA-P01",
+   "title": "Techademy Cloud Developer \u2013 Associate (Practice)",
+   "batch": "CC-2026-B5",
+   "windowStart": "14:00",
+   "windowEnd": "17:00",
+   "durationMin": 75,
+   "questionIds": [
+    "Q101",
+    "Q103",
+    "Q105",
+    "Q107",
+    "Q109",
+    "Q111",
+    "Q113",
+    "Q115",
+    "Q117",
+    "Q119",
+    "Q121",
+    "Q123",
+    "Q125"
+   ],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": false,
+    "fullscreen": true,
+    "tabSwitchLimit": 5,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "scheduled",
+   "passMark": 72,
+   "dayOffset": 4
+  },
+  {
+   "id": "EX-2425",
+   "code": "SEC-P01",
+   "title": "Techademy Cloud Security Fundamentals (Practice)",
+   "batch": "CC-2026-B4",
+   "windowStart": "10:00",
+   "windowEnd": "12:00",
+   "durationMin": 50,
+   "questionIds": [
+    "Q101",
+    "Q102",
+    "Q104",
+    "Q105",
+    "Q107",
+    "Q108",
+    "Q110",
+    "Q111",
+    "Q113",
+    "Q114",
+    "Q116",
+    "Q117",
+    "Q119",
+    "Q120",
+    "Q122",
+    "Q123",
+    "Q125",
+    "Q126"
+   ],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": true,
+    "fullscreen": true,
+    "tabSwitchLimit": 2,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "scheduled",
+   "passMark": 70,
+   "dayOffset": 2
+  },
+  {
+   "id": "EX-2428",
+   "code": "NET-M01",
+   "title": "Techademy Cloud Networking Mock Assessment",
+   "batch": "CC-2026-B4",
+   "windowStart": "15:00",
+   "windowEnd": "18:00",
+   "durationMin": 65,
+   "questionIds": [
+    "Q105",
+    "Q106",
+    "Q107",
+    "Q108",
+    "Q109",
+    "Q110",
+    "Q111",
+    "Q112",
+    "Q113",
+    "Q114",
+    "Q115",
+    "Q116",
+    "Q117",
+    "Q118",
+    "Q119",
+    "Q120",
+    "Q121",
+    "Q122",
+    "Q123",
+    "Q124",
+    "Q125",
+    "Q126"
+   ],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": true,
+    "fullscreen": true,
+    "tabSwitchLimit": 5,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "scheduled",
+   "passMark": 75,
+   "dayOffset": 6
+  },
+  {
+   "id": "EX-2431",
+   "code": "SOA-M01",
+   "title": "Techademy Cloud SysOps Mock Assessment",
+   "batch": "CC-2026-B5",
+   "windowStart": "09:30",
+   "windowEnd": "12:30",
+   "durationMin": 90,
+   "questionIds": [],
+   "shuffle": true,
+   "rules": {
+    "webcam": true,
+    "microphone": true,
+    "fullscreen": true,
+    "tabSwitchLimit": 5,
+    "snapshotSeconds": 150,
+    "noiseThreshold": 45,
+    "lookAwaySeconds": 6
+   },
+   "status": "draft",
+   "passMark": 70,
+   "dayOffset": 11
+  }
+ ]
+}

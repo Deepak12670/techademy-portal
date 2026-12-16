@@ -36,7 +36,6 @@ const NAMES = [
 
 export const DEMO = {
   learnerEmail: 'alex.morgan@learner.demo',
-  examCode: 'CC-4417',
   proctorEmail: 'jordan.lee@techademy.demo',
   adminEmail: 'sam.rivera@techademy.demo',
 };

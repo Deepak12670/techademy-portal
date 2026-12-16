@@ -1,3 +1,4 @@
+import { BACKEND_MODE } from '../lib/backend';
 import { BrandLogo } from './Brand';
 import { actions } from '../lib/store';
 import type { ReactNode } from 'react';
@@ -55,6 +56,15 @@ function Room({ hue, dark }: { hue: number; dark?: boolean }) {
 export const SimFeed = memo(function SimFeed({ snap, className, label = true }: { snap: SnapshotSpec; className?: string; label?: boolean }) {
   if (snap.dataUrl) return <img src={snap.dataUrl} alt="Webcam snapshot" className={className + ' object-cover'} />;
   const { scene, hue } = snap;
+  // On the real portal nothing is ever illustrated: without a stored snapshot, say so plainly.
+  if (BACKEND_MODE === 'supabase') {
+    return (
+      <svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice" className={className} role="img" aria-label="No snapshot">
+        <rect width="320" height="240" fill="#0b1020" />
+        <text x="160" y="126" textAnchor="middle" fill="#64748b" fontSize="14" fontFamily="Inter, sans-serif">{scene === 'dark' ? 'No video signal' : 'No snapshot yet'}</text>
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice" className={className} role="img" aria-label={`Simulated webcam view: ${scene}`}>
       <Room hue={hue} dark={scene === 'dark'} />
