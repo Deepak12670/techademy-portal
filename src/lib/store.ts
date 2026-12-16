@@ -658,6 +658,35 @@ export const actions = {
     if (REMOTE) void Remote.remote.setWeights(w);
     set((s) => ({ weights: w, audit: [...s.audit, audit('settings.weights', 'risk')] }));
   },
+  /**
+   * Admin: wipe one attempt (answers, events, consent, chat, snapshots) so the learner can sit the exam again
+   * from the start. For test runs and genuine retakes.
+   */
+  async resetAttempt(attemptId: string): Promise<string | null> {
+    const a = state.attempts[attemptId];
+    if (!a) return 'Not found.';
+    if (me()?.role !== 'admin') return 'Only an administrator can reset an attempt.';
+    if (REMOTE) {
+      const r = await Remote.remote.callApi('/api/admin/reset-attempt', { attemptId });
+      if (r.status !== 200) return (r.data as { error?: string })?.error ?? `Reset failed (${r.status}).`;
+      Remote.refreshTable('attempts'); Remote.refreshTable('events'); Remote.refreshTable('messages');
+      return null;
+    }
+    const label = `${userOf(a).name} · ${examOf(a).code}`;
+    set((s) => ({
+      attempts: { ...s.attempts, [attemptId]: {
+        id: a.id, examId: a.examId, userId: a.userId, attemptNo: a.attemptNo, status: 'not_started', extraSec: 0, pausedMs: 0,
+        questionOrder: [], currentIndex: 0, answers: {}, marked: [], flagged: false,
+        identity: { status: 'not_checked', simulated: !a.live }, camera: 'off', mic: 'off', face: 'unknown',
+        lastActivity: 'Not started', lastActivityAt: Date.now(), hue: a.hue, live: a.live, notes: [],
+      } },
+      events: s.events.filter((e) => e.attemptId !== attemptId),
+      messages: s.messages.filter((m) => m.attemptId !== attemptId),
+      audit: [...s.audit, audit('attempt.reset', label)],
+    }));
+    try { Object.keys(sessionStorage).filter((k) => k.includes(attemptId)).forEach((k) => sessionStorage.removeItem(k)); } catch { /* */ }
+    return null;
+  },
   resetDemo() {
     try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY + '-session'); } catch { /* */ }
     state = { ...buildSeed(), weights: DEFAULT_WEIGHTS, currentUserId: null, route: { name: 'home' }, toasts: [], savedAt: Date.now(), now: Date.now(), demoPasswords: {} };

@@ -7,7 +7,7 @@ import type { Decision, EventType, ProctorEvent } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Card, CardHeader, Counter, Empty, Field, Modal, Pill, RiskBadge, SeverityBadge, SimTag, cx, fmtTime, hms, inputCls } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
-import { AllowResumeButton, canResume } from '../../components/AllowResume';
+import { AllowResumeButton, canResume, ResetAttemptButton } from '../../components/AllowResume';
 import { AnswersCard } from './Answers';
 
 const SEV_DOT = { critical: 'bg-red-600', high: 'bg-orange-500', medium: 'bg-amber-400', low: 'bg-slate-400' } as const;
@@ -24,7 +24,14 @@ const REASONS: Record<Decision, string[]> = {
   further_review: ['Evidence unclear, second opinion needed', 'Identity check inconclusive', 'Candidate reported a technical issue'],
 };
 
+/** The attempt can disappear (reset by an admin); go back to the list instead of failing. */
 export default function Review({ attemptId }: { attemptId: string }) {
+  const exists = !!useStore().attempts[attemptId];
+  useEffect(() => { if (!exists) actions.navigate({ name: 'proctor-queue' }); }, [exists]);
+  return exists ? <ReviewPage attemptId={attemptId} /> : null;
+}
+
+function ReviewPage({ attemptId }: { attemptId: string }) {
   const s = useStore();
   const a = s.attempts[attemptId];
   const exam = examOf(a, s);
@@ -82,7 +89,10 @@ export default function Review({ attemptId }: { attemptId: string }) {
       <div className="mx-auto max-w-[1440px] px-4 py-5 lg:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button onClick={() => actions.navigate({ name: 'proctor-queue' })} className="inline-flex items-center gap-1 text-[13px] text-ink-500 hover:text-ink-800"><ArrowLeft size={14} />Review queue</button>
-          {next && <button onClick={() => actions.navigate({ name: 'proctor-review', attemptId: next })} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:underline">Skip to next attempt<ChevronRight size={14} /></button>}
+          <div className="flex items-center gap-3">
+            <ResetAttemptButton attempt={a} />
+            {next && <button onClick={() => actions.navigate({ name: 'proctor-review', attemptId: next })} className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-600 hover:underline">Skip to next attempt<ChevronRight size={14} /></button>}
+          </div>
         </div>
 
         {/* header */}

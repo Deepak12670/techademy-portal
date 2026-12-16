@@ -75,6 +75,7 @@ Push this repository. `.env*` files are git-ignored; only `.env.example` (placeh
 | `POST /api/admin/learners` | admin | Create learner accounts (email + password, confirmed, no email sent) or update existing ones; up to 200 per call. Used by the CSV upload |
 | `POST /api/admin/staff` | admin | Create a proctor or administrator |
 | `POST /api/admin/password` | admin | Set a temporary password (replaces reset emails); the user must change it at next sign-in |
+| `POST /api/admin/reset-attempt` | admin | Wipe one attempt (answers, events, consent, chat, decision, snapshot files) so the learner can sit the exam again; for test runs and approved retakes |
 | `POST /api/code/run` | learner (own running attempt) or staff | Run code on the code runner: a learner against the question's sample tests or their own input; staff against given tests |
 | `POST /api/code/grade` | learner (own submitted attempt) or staff | Run coding answers against the hidden tests and store the marks (marks × passed ÷ total). Learners never see hidden tests |
 | `GET /api/cron/purge-snapshots` | Vercel Cron | Delete snapshots older than 30 days from Storage and the database; close attempts whose time ran out |
@@ -97,6 +98,10 @@ Each admin endpoint checks the caller's Supabase access token and that the calle
 ## Resuming a stopped exam
 
 If an exam stops by mistake (power cut, crash, auto-submit, ended by a proctor), the learner presses **Ask to resume** on their result page and can say what happened. The request appears in the proctor's review queue and review page. The proctor presses **Allow resume** and can add extra minutes and reset the tab-switch count. The learner then continues from the question where they stopped with all their answers; the timer stays frozen until they press **Resume exam**, then runs from the time that was left. Only while the exam is live. Every step is in the audit log.
+
+## Practising a full exam (reset an attempt)
+
+To try an exam as a learner more than once: sign in as **admin**, open the attempt (Review queue → the learner, or Live proctoring → the learner), press **Reset attempt** and type `RESET`. The learner's exam shows **Begin check-in** again with the full time. This deletes that attempt's answers, score, events, snapshots and chat, and is recorded in the audit log. Proctors cannot reset attempts.
 
 ## The learner record
 

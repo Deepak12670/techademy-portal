@@ -1,6 +1,6 @@
-import { PlayCircle, RotateCcw } from 'lucide-react';
+import { Eraser, PlayCircle, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
-import { actions, examOf, tabCountOf, toast, useStore, userOf } from '../lib/store';
+import { actions, examOf, me, tabCountOf, toast, useStore, userOf } from '../lib/store';
 import type { Attempt } from '../lib/types';
 import { Button, Modal, cx, fmtTime, hms, inputCls } from './ui';
 
@@ -63,6 +63,45 @@ export function AllowResumeButton({ attempt, size = 'sm', className }: { attempt
               <span>Reset the tab-switch count (limit {exam.rules.tabSwitchLimit}). Use this when the exam was auto-submitted for tab switching and you accept the reason. Earlier events stay in the record.</span>
             </label>
           )}
+          {err && <p className="rounded-lg bg-red-50 p-2 text-[13px] text-red-700">{err}</p>}
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/** Admin only: wipe the attempt so the learner can sit the exam again from the start (test runs, retakes). */
+export function ResetAttemptButton({ attempt, className }: { attempt: Attempt; className?: string }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (me(s)?.role !== 'admin' || attempt.status === 'not_started') return null;
+  const u = userOf(attempt, s);
+  const exam = examOf(attempt, s);
+  const go = async () => {
+    setBusy(true);
+    const e = await actions.resetAttempt(attempt.id);
+    setBusy(false);
+    if (e) { setErr(e); return; }
+    setOpen(false);
+    toast({ tone: 'success', title: 'Attempt reset', body: `${u.name} can start ${exam.code} again from the beginning.` });
+    actions.navigate({ name: 'proctor-queue' });
+  };
+  return (
+    <>
+      <Button id="reset-attempt" size="sm" variant="secondary" className={className} onClick={() => { setTyped(''); setErr(''); setOpen(true); }}><Eraser size={14} />Reset attempt</Button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Reset ${u.name}'s attempt?`} footer={<>
+        <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+        <Button id="confirm-reset" variant="danger" disabled={busy || typed.trim().toUpperCase() !== 'RESET'} onClick={go}><Eraser size={15} />Reset attempt</Button>
+      </>}>
+        <div className="space-y-3 text-[14px] text-ink-700">
+          <p>{u.name} will be able to sit <b>{exam.code} · {exam.title}</b> again from the start, with the full time.</p>
+          <p className="rounded-lg bg-red-50 p-3 text-[13.5px] text-red-800 ring-1 ring-red-200">This permanently deletes this attempt: answers, score, marks, events, snapshots, consent, chat and the proctor decision. Use it for test runs or an approved retake. It is recorded in the audit log.</p>
+          <label className="block text-[13px] font-medium text-ink-700">Type <span className="font-mono">RESET</span> to confirm
+            <input id="reset-confirm-text" value={typed} onChange={(e) => setTyped(e.target.value)} className={cx(inputCls, 'mt-1')} autoComplete="off" />
+          </label>
           {err && <p className="rounded-lg bg-red-50 p-2 text-[13px] text-red-700">{err}</p>}
         </div>
       </Modal>
