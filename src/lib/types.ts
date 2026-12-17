@@ -160,6 +160,8 @@ export interface Attempt {
   decision?: { value: Decision; note: string; reason: string; by: string; at: number };
   notes: { by: string; at: number; text: string }[];
   terminationReason?: string;
+  /** how the attempt was closed: the learner's own submit, time up, the tab-switch rule, or the proctor */
+  submitReason?: 'learner' | 'timeout' | 'auto_rules' | 'proctor';
   /** descriptive / coding answers still waiting for marks (the score is provisional) */
   gradingPending?: boolean;
   marks?: Record<string, AnswerMark>;

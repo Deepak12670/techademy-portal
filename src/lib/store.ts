@@ -354,7 +354,7 @@ export const actions = {
     if (!a || a.status === 'submitted' || a.status === 'terminated') return;
     if (REMOTE) {
       // the database grades and closes the attempt; the screen moves on at once
-      patchAttempt(attemptId, { status: reason === 'proctor' ? 'terminated' : 'submitted', submittedAt: Date.now(), lastActivity: 'Exam submitted', lastActivityAt: Date.now() });
+      patchAttempt(attemptId, { status: reason === 'proctor' ? 'terminated' : 'submitted', submitReason: reason, submittedAt: Date.now(), lastActivity: 'Exam submitted', lastActivityAt: Date.now() });
       if (reason === 'proctor') void Remote.remote.proctorAction(attemptId, 'terminate', undefined, detail);
       else if (reason === 'learner' || reason === 'timeout') void Remote.remote.submit(attemptId, reason).then(() => { if (hasCoding(a)) void actions.gradeCoding(attemptId); });
       return;
@@ -363,7 +363,7 @@ export const actions = {
       const g = grade(a, s);
       const terminated = reason === 'proctor';
       return {
-        attempts: { ...s.attempts, [attemptId]: { ...a, status: terminated ? 'terminated' : 'submitted', submittedAt: Date.now(), score: g.score, gradingPending: g.pending, marks: g.marks, resumePending: false, pausedMs: a.pausedMs + (a.pausedAt ? Date.now() - a.pausedAt : 0), pausedAt: undefined, terminationReason: detail, lastActivity: terminated ? 'Ended by proctor' : reason === 'timeout' ? 'Auto-submitted (time up)' : reason === 'auto_rules' ? 'Auto-submitted (rules)' : 'Exam submitted', lastActivityAt: Date.now() } },
+        attempts: { ...s.attempts, [attemptId]: { ...a, status: terminated ? 'terminated' : 'submitted', submitReason: reason, submittedAt: Date.now(), score: g.score, gradingPending: g.pending, marks: g.marks, resumePending: false, pausedMs: a.pausedMs + (a.pausedAt ? Date.now() - a.pausedAt : 0), pausedAt: undefined, terminationReason: detail, lastActivity: terminated ? 'Ended by proctor' : reason === 'timeout' ? 'Auto-submitted (time up)' : reason === 'auto_rules' ? 'Auto-submitted (rules)' : 'Exam submitted', lastActivityAt: Date.now() } },
         audit: [...s.audit, audit(terminated ? 'attempt.terminate' : 'attempt.submit', attemptId, detail ?? reason)],
       };
     });
@@ -381,7 +381,7 @@ export const actions = {
       const local: ProctorEvent = { id: uid('ev'), attemptId, type, at: Date.now(), durationSec, severity: EVENT_META[type].severity, simulated: false, reviewed: false, snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl } };
       set((s) => ({ events: [...s.events, local] }));
       const r = await Remote.remote.logEvent(attemptId, type, durationSec, dataUrl);
-      if (r?.auto_submitted) patchAttempt(attemptId, { status: 'submitted', submittedAt: Date.now(), lastActivity: 'Auto-submitted (rules)' });
+      if (r?.auto_submitted) patchAttempt(attemptId, { status: 'submitted', submitReason: 'auto_rules', submittedAt: Date.now(), lastActivity: 'Auto-submitted (rules)' });
       return { tabSwitches: r?.tab_switches ?? 0, limit: r?.limit ?? examOf(a).rules.tabSwitchLimit, autoSubmitted: !!r?.auto_submitted };
     }
     const ev: ProctorEvent = {
@@ -632,7 +632,7 @@ export const actions = {
     if (REMOTE) { const err = await Remote.remote.allowResume(attemptId, extraMin, resetTabs); if (err) return err; return null; }
     const now = Date.now();
     patchAttempt(attemptId, (x) => ({
-      status: 'in_progress', resumePending: true, pausedAt: x.submittedAt ?? now, submittedAt: undefined, score: undefined, gradingPending: false, terminationReason: undefined,
+      status: 'in_progress', resumePending: true, pausedAt: x.submittedAt ?? now, submittedAt: undefined, score: undefined, gradingPending: false, terminationReason: undefined, submitReason: undefined,
       extraSec: x.extraSec + extraMin * 60, tabOffset: resetTabs ? eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length : x.tabOffset, resumeCount: (x.resumeCount ?? 0) + 1,
       resumeRequestedAt: undefined, resumeNote: undefined, lastActivity: 'Resume allowed by proctor', lastActivityAt: now,
     }));

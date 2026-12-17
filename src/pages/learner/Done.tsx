@@ -18,7 +18,10 @@ export default function Done({ attemptId }: { attemptId: string }) {
   const taken = a.startedAt && a.submittedAt ? Math.round((a.submittedAt - a.startedAt - a.pausedMs) / 1000) : 0;
   const terminated = a.status === 'terminated';
   const stopped = a.status === 'submitted' || terminated;
-  const canAsk = stopped && exam.status === 'live' && a.decision?.value !== 'malpractice';
+  // Only for an exam that stopped without the learner submitting it (time ran out after a crash or lost connection,
+  // the tab-switch limit, or the proctor ended it). A learner who pressed Submit sees the normal page.
+  const byMistake = !!a.submitReason && a.submitReason !== 'learner';
+  const canAsk = stopped && exam.status === 'live' && a.decision?.value !== 'malpractice' && (byMistake || !!a.resumeRequestedAt);
 
   // auto-submitted or ended by the proctor: run the coding answers against the hidden tests (does nothing if already done)
   useEffect(() => {

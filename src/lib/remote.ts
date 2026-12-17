@@ -100,6 +100,7 @@ function toAttempt(r: Row, x: { answers: Row[]; marks: Row[]; notes: Row[]; deci
     decision: d ? { value: d.value as Decision, reason: d.reason, note: d.note, by: d.decided_by_name, at: t(d.at)! } : undefined,
     notes: x.notes.filter((n) => n.attempt_id === r.id).map((n) => ({ by: n.author_name, at: t(n.at)!, text: n.text })),
     terminationReason: r.termination_reason ?? undefined,
+    submitReason: r.submit_reason ?? undefined,
     gradingPending: !!r.grading_pending, marks, resumeRequestedAt: t(r.resume_requested_at), resumeNote: r.resume_note ?? undefined,
     resumePending: !!r.resume_pending, resumeCount: r.resume_count ?? 0, tabOffset: r.tab_offset ?? 0,
   };

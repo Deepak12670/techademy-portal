@@ -110,7 +110,7 @@ CSV / Excel columns: `type, topic, difficulty, marks, question, option_a … opt
 
 ## Resuming a stopped exam
 
-If an exam stops by mistake (power cut, crash, auto-submit, ended by a proctor), the learner presses **Ask to resume** on their result page and can say what happened. The request appears in the proctor's review queue and review page. The proctor presses **Allow resume** and can add extra minutes and reset the tab-switch count. The learner then continues from the question where they stopped with all their answers; the timer stays frozen until they press **Resume exam**, then runs from the time that was left. Only while the exam is live. Every step is in the audit log.
+If an exam stops by mistake (power cut, crash, auto-submit, ended by a proctor), the learner presses **Ask to resume** on their result page and can say what happened. This box only appears when the exam closed without the learner pressing Submit (time ran out, the tab-switch limit, or a proctor ended it); a learner who submitted normally sees the plain result page. A proctor can still allow any attempt to continue. The request appears in the proctor's review queue and review page. The proctor presses **Allow resume** and can add extra minutes and reset the tab-switch count. The learner then continues from the question where they stopped with all their answers; the timer stays frozen until they press **Resume exam**, then runs from the time that was left. Only while the exam is live. Every step is in the audit log.
 
 ## Practising a full exam (reset an attempt)
 
