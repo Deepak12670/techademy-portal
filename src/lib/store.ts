@@ -1,7 +1,7 @@
 import { AUTO_REPLY_MS, SIM_QUESTIONS, answerFor } from './replies';
 import { useSyncExternalStore } from 'react';
 import type {
-  AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, KeyExtra, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
+  AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ExamPlan, KeyExtra, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
 } from './types';
 import { codingLast, codingMarks, isAnswered, objectiveCorrect, outputsMatch } from '../../shared/grading';
 import { browserCanRun, runInBrowser } from './runner';
@@ -23,6 +23,7 @@ import * as Remote from './remote';
  * ------------------------------------------------------------------------ */
 export const REMOTE = BACKEND_MODE === 'supabase';
 
+export type BatchTab = 'exams' | 'plan' | 'rules' | 'upload' | 'questions';
 export type Route =
   | { name: 'home' }
   | { name: 'login' }
@@ -37,6 +38,7 @@ export type Route =
   | { name: 'proctor-review'; attemptId: string }
   | { name: 'proctor-questions' }
   | { name: 'proctor-batches' }
+  | { name: 'proctor-batch'; batch: string; tab?: BatchTab; examId?: string }
   | { name: 'admin'; tab: AdminTab };
 
 export type AdminTab = 'overview' | 'exams' | 'questions' | 'learners' | 'proctors' | 'reports' | 'settings' | 'audit';
@@ -61,7 +63,7 @@ export interface State extends SeedState {
 /** Demo accounts all start with this password. */
 export const DEMO_PASSWORD = 'Demo@2026';
 
-const KEY = 'techademy-demo-v4'; // bump when the seed changes so saved demos pick it up
+const KEY = 'techademy-demo-v5'; // bump when the seed changes so saved demos pick it up
 const TAB = Math.random().toString(36).slice(2);
 
 const emptyState = (): State => ({
@@ -311,9 +313,10 @@ export const actions = {
 
   /** Server: start_attempt(). Checks window, assigns a per-learner shuffled paper, stamps server time. */
   async startAttempt(attemptId: string): Promise<string | null> {
-    if (REMOTE) return Remote.remote.startAttempt(attemptId);
     const a = state.attempts[attemptId];
     const exam = examOf(a);
+    if (a.status === 'not_started') { const slot = slotProblem(exam, a.userId); if (slot) return slot; }
+    if (REMOTE) return Remote.remote.startAttempt(attemptId);
     if (exam.status !== 'live') return 'This exam is not open.';
     if (a.status === 'submitted' || a.status === 'terminated') return 'This attempt is already closed.';
     if (a.status === 'in_progress' || a.status === 'disconnected') {
@@ -502,18 +505,18 @@ export const actions = {
     if (REMOTE) void Remote.remote.saveExam(e);
     set((s) => ({ exams: s.exams.some((x) => x.id === e.id) ? s.exams.map((x) => (x.id === e.id ? e : x)) : [...s.exams, e], audit: [...s.audit, audit('exam.save', e.id, e.title)] }));
   },
-  /** A proctor schedules one of their exams for a batch: the day and the window it opens and closes.
-   *  Only before the exam goes live. Returns an error message, or null. */
-  scheduleExam(examId: string, batch: string, date: string, start: string, end: string): string | null {
+  /** A proctor plans one of their exams for a batch: day, window or slots, length, pass mark, rules.
+   *  Only before the exam goes live. Resolves with an error message, or null. */
+  async planExam(examId: string, plan: ExamPlan): Promise<string | null> {
     const s = state, u = me(s), e = s.exams.find((x) => x.id === examId);
     if (!e) return 'Choose an exam.';
-    if (!u || !(u.role === 'admin' || e.proctorIds.includes(u.id))) return 'You can only schedule exams you proctor.';
-    if (e.status !== 'draft' && e.status !== 'scheduled') return 'This exam is already live or closed, so its time cannot change.';
-    const err = scheduleProblem(e, batch, date, start, end);
+    if (!u || !(u.role === 'admin' || e.proctorIds.includes(u.id))) return 'You can only plan exams you proctor.';
+    if (e.status !== 'draft' && e.status !== 'scheduled') return 'This exam is already live or closed, so it cannot change.';
+    const next = applyPlan(e, { timeZone: localZone(), ...plan });
+    const err = planProblem(e, next, s.users);
     if (err) return err;
-    const next: Exam = { ...e, batch, date, windowStart: start, windowEnd: end, status: 'scheduled' };
-    if (REMOTE) void Remote.remote.scheduleExam(examId, batch, date, start, end);
-    set((st) => ({ exams: st.exams.map((x) => (x.id === examId ? next : x)), audit: [...st.audit, audit('exam.schedule', examId, `${batch} · ${date} ${start}–${end}`)] }));
+    if (REMOTE) { const r = await Remote.remote.planExam(examId, { ...plan, timeZone: next.timeZone }); if (r) return r; }
+    set((st) => ({ exams: st.exams.map((x) => (x.id === examId ? next : x)), audit: [...st.audit, audit('exam.plan', examId, `${next.batch} · ${next.date} ${next.windowStart}–${next.windowEnd}${next.slots?.length ? ` · ${next.slots.length} slots` : ''}`)] }));
     return null;
   },
   deleteExam(id: string) {
@@ -870,14 +873,69 @@ if (REMOTE) {
   });
 }
 
-/** Why a schedule is not allowed, or null: the window must be in the future and long enough for the exam. */
-export function scheduleProblem(e: Exam, batch: string, date: string, start: string, end: string, now = Date.now()): string | null {
-  if (!batch) return 'Choose a batch.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return 'Enter the date and both times.';
-  if (end <= start) return 'The exam must close after it opens.';
-  const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-  if (mins(end) - mins(start) < e.durationMin) return `The window must be at least ${e.durationMin} minutes, the length of the exam.`;
-  if (windowAt(date, start) <= now) return 'Choose a time in the future.';
+const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; } };
+
+/** The exam with a plan applied; with slots, the window runs from the first slot's start to the last slot's end. */
+export function applyPlan(e: Exam, p: ExamPlan): Exam {
+  const slots = p.slots ?? e.slots ?? [];
+  const next: Exam = {
+    ...e, batch: (p.batch ?? e.batch).trim(), date: p.date ?? e.date, durationMin: p.durationMin ?? e.durationMin, passMark: p.passMark ?? e.passMark,
+    rules: { ...e.rules, ...(p.rules ?? {}) }, slots: slots.map((x) => ({ ...x, label: x.label.trim() })), timeZone: p.timeZone ?? e.timeZone, status: 'scheduled',
+    windowStart: p.windowStart ?? e.windowStart, windowEnd: p.windowEnd ?? e.windowEnd,
+  };
+  if (slots.length) {
+    next.windowStart = slots.map((x) => x.start).sort()[0];
+    next.windowEnd = slots.map((x) => x.end).sort().reverse()[0];
+  }
+  return next;
+}
+
+/** Why a planned exam is not allowed, or null. `before` is the exam as it is now. */
+export function planProblem(before: Exam, e: Exam, users: User[], now = Date.now()): string | null {
+  if (!e.batch) return 'Choose a batch.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) return 'Enter the exam day.';
+  if (!Number.isInteger(e.durationMin) || e.durationMin < 1 || e.durationMin > 600) return 'The exam length must be 1 to 600 minutes.';
+  if (!Number.isInteger(e.passMark) || e.passMark < 0 || e.passMark > 100) return 'The pass mark must be 0 to 100.';
+  if (!Number.isInteger(e.rules.tabSwitchLimit) || e.rules.tabSwitchLimit < 1 || e.rules.tabSwitchLimit > 20) return 'The warning limit must be 1 to 20.';
+  const slots = e.slots ?? [];
+  if (!slots.length) {
+    if (!HHMM.test(e.windowStart) || !HHMM.test(e.windowEnd)) return 'Enter both times.';
+    if (e.windowEnd <= e.windowStart) return 'The exam must close after it opens.';
+    if (mins(e.windowEnd) - mins(e.windowStart) < e.durationMin) return `The window must be at least ${e.durationMin} minutes, the length of the exam.`;
+  } else {
+    if (slots.length > 20) return 'At most 20 slots.';
+    const seen = new Set<string>(), labels = new Set<string>();
+    const inBatch = new Set(users.filter((u) => u.role === 'learner' && u.batch === e.batch).map((u) => u.id));
+    for (const [i, x] of slots.entries()) {
+      if (!x.label) return `Slot ${i + 1} needs a name.`;
+      if (labels.has(x.label)) return `Two slots are called "${x.label}".`;
+      labels.add(x.label);
+      if (!HHMM.test(x.start) || !HHMM.test(x.end)) return `Slot "${x.label}" needs a start and an end time.`;
+      if (x.end <= x.start) return `Slot "${x.label}" must end after it starts.`;
+      if (mins(x.end) - mins(x.start) < e.durationMin) return `Slot "${x.label}" must be at least ${e.durationMin} minutes, the length of the exam.`;
+      for (const l of x.learnerIds) {
+        if (seen.has(l)) return 'A learner is in two slots.';
+        if (!inBatch.has(l)) return `Slot "${x.label}" has a learner who is not in batch ${e.batch}.`;
+        seen.add(l);
+      }
+    }
+  }
+  const moved = e.date !== before.date || e.windowStart !== before.windowStart;
+  if (moved && windowAt(e.date, e.windowStart) <= now) return 'Choose a time in the future.';
+  return null;
+}
+
+/** The learner's slot in a slotted exam (undefined when the exam has no slots or they have none). */
+export const slotOf = (e: Exam, userId: string) => e.slots?.find((x) => x.learnerIds.includes(userId));
+/** Can this learner start now? null = yes, else the reason. Exams without slots: always (the status decides). */
+export function slotProblem(e: Exam, userId: string, now = Date.now()): string | null {
+  if (!e.slots?.length) return null;
+  const x = slotOf(e, userId);
+  if (!x) return 'You have no slot for this exam. Ask your proctor.';
+  if (now < windowAt(e.date, x.start) - 60_000) return `Your slot (${x.label}) opens at ${x.start}.`;
+  if (now > windowAt(e.date, x.end)) return `Your slot (${x.label}) ended at ${x.end}.`;
   return null;
 }
 /** The exam window's opening or closing moment, in this device's time zone. */

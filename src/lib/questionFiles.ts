@@ -6,6 +6,7 @@
  * Everything runs in the browser; the file is never uploaded as it is.
  */
 import { fromRecord, parseQuestionFile, type ImportedQuestion } from './questionImport';
+import { parseCsv } from '../../shared/learners';
 
 export const QUESTION_FILE_ACCEPT = '.csv,.tsv,.xlsx,.xlsm,.json,.xml,.html,.htm,.docx,.pdf,.txt,.md,.markdown,.text';
 export const QUESTION_FILE_KINDS = 'Excel (.xlsx), CSV, TSV, Word (.docx), PDF, HTML, text (.txt), Markdown, JSON and Moodle XML';
@@ -352,3 +353,32 @@ Test input:
 Test output:
 10
 `;
+
+/* ------------------------------ plain tables ------------------------------- */
+export const TABLE_FILE_ACCEPT = '.csv,.tsv,.txt,.xlsx,.xlsm';
+/** The first sheet of a CSV, TSV or Excel file as rows of text. Excel dates become YYYY-MM-DD and times HH:MM. */
+export async function readTable(f: File): Promise<string[][]> {
+  const e = ext(f.name);
+  if (f.size > MAX_QUESTION_FILE) throw new Error('The file is larger than 15 MB.');
+  if (e === 'xlsx' || e === 'xlsm') {
+    const { default: readXlsxFile } = await import('read-excel-file/browser');
+    const sheets = await readXlsxFile(f);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const cell = (c: unknown): string => {
+      if (c == null) return '';
+      if (c instanceof Date) {
+        // Excel keeps a time of day as a date on 30 Dec 1899
+        if (c.getUTCFullYear() < 1901) return `${pad(c.getUTCHours())}:${pad(c.getUTCMinutes())}`;
+        const t = c.getUTCHours() || c.getUTCMinutes() ? ` ${pad(c.getUTCHours())}:${pad(c.getUTCMinutes())}` : '';
+        return c.toISOString().slice(0, 10) + t;
+      }
+      if (typeof c === 'number' && c > 0 && c < 1) { const m = Math.round(c * 1440); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; }
+      return String(c);
+    };
+    return (sheets[0]?.data ?? []).map((r) => r.map(cell));
+  }
+  if (!['csv', 'tsv', 'txt', ''].includes(e)) throw new Error('Upload a CSV or Excel (.xlsx) file.');
+  const text = (await f.text()).replace(/^\uFEFF/, '');
+  if (e === 'tsv' || (!text.split('\n')[0].includes(',') && text.split('\n')[0].includes('\t'))) return text.split(/\r?\n/).map((l) => l.split('\t'));
+  return parseCsv(text);
+}

@@ -130,8 +130,13 @@ export function buildSeed(now = Date.now()): SeedState {
     },
     {
       id: 'EX-2425', code: 'SEC-P01', title: 'Techademy Cloud Security Fundamentals (Practice)', batch: 'CC-2026-B4', date: addDays(2),
-      windowStart: '10:00', windowEnd: '12:00', durationMin: 50, questionIds: allIds.filter((_, i) => i % 3 !== 2), shuffle: true,
+      windowStart: '10:00', windowEnd: '12:15', durationMin: 50, questionIds: allIds.filter((_, i) => i % 3 !== 2), shuffle: true,
       rules: { ...defaultRules }, status: 'scheduled', proctorIds: ['u-jordan'], resultsReleased: false, passMark: 70,
+      // two time slots, the batch split between them (Alex in Slot 1)
+      slots: (() => { const ids = users.filter((u) => u.role === 'learner' && u.batch === 'CC-2026-B4').map((u) => u.id), h = Math.ceil(ids.length / 2); return [
+        { id: 'slot-2425-1', label: 'Slot 1', start: '10:00', end: '11:00', learnerIds: ids.slice(0, h) },
+        { id: 'slot-2425-2', label: 'Slot 2', start: '11:15', end: '12:15', learnerIds: ids.slice(h) },
+      ]; })(),
     },
     {
       id: 'EX-2428', code: 'NET-M01', title: 'Techademy Cloud Networking Mock Assessment', batch: 'CC-2026-B4', date: addDays(6),

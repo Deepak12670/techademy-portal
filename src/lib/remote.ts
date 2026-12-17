@@ -2,7 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './backend';
 import { DEFAULT_WEIGHTS, EVENT_META } from './risk';
 import { sceneFor } from '../data/seed';
-import type { AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, KeyExtra, ProctorEvent, Question, RiskWeights, User } from './types';
+import type { AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, ExamPlan, KeyExtra, ProctorEvent, Question, RiskWeights, User } from './types';
 import type { State } from './store';
 
 /* ------------------------------------------------------------------------ *
@@ -58,10 +58,13 @@ const toExam = (r: Row, proctors: Row[]): Exam => ({
   durationMin: r.duration_min, questionIds: r.question_ids ?? [], shuffle: r.shuffle, status: r.status, resultsReleased: r.results_released, passMark: r.pass_mark,
   rules: { webcam: true, microphone: true, fullscreen: true, tabSwitchLimit: 5, snapshotSeconds: 150, noiseThreshold: 45, lookAwaySeconds: 6, ...(r.rules ?? {}) },
   proctorIds: proctors.filter((p) => p.exam_id === r.id).map((p) => p.proctor_id),
+  slots: Array.isArray(r.slots) ? r.slots : [], timeZone: r.time_zone ?? undefined,
 });
 const fromExam = (e: Exam) => ({
   id: e.id, code: e.code, title: e.title, batch: e.batch, exam_date: e.date, window_start: e.windowStart, window_end: e.windowEnd, duration_min: e.durationMin,
   question_ids: e.questionIds, shuffle: e.shuffle, rules: e.rules, status: e.status, results_released: e.resultsReleased, pass_mark: e.passMark,
+  // only sent when set, so saving an exam still works on a database without part 7
+  ...(e.slots?.length || e.timeZone ? { slots: e.slots ?? [], time_zone: e.timeZone ?? null } : {}),
 });
 
 const toQuestion = (r: Row): Question => ({
@@ -417,8 +420,12 @@ export const remote = {
     fire(db().from('audit').insert({ action: 'exam.save', target: e.id, detail: e.title, actor: session.userId }));
     refresh('exams');
   },
-  scheduleExam: (id: string, batch: string, date: string, start: string, end: string) =>
-    run(db().rpc('schedule_exam', { p_exam: id, p_batch: batch, p_date: date, p_start: start, p_end: end }), 'Exam not scheduled', ['exams']),
+  /** Saves a proctor's plan; resolves with the database's error message, or null. */
+  async planExam(id: string, plan: ExamPlan): Promise<string | null> {
+    const { error } = await db().rpc('plan_exam', { p_exam: id, p_plan: plan });
+    refresh('exams');
+    return error ? error.message : null;
+  },
   deleteExam: (id: string) => run(db().from('exams').delete().eq('id', id), 'Exam not deleted', ['exams']),
   releaseResults: async (examId: string, released: boolean) => {
     await run(db().from('exams').update({ results_released: released }).eq('id', examId), 'Not saved', ['exams']);

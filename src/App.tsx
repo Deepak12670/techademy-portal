@@ -16,7 +16,7 @@ import Monitor from './pages/proctor/Monitor';
 import Queue from './pages/proctor/Queue';
 import Review from './pages/proctor/Review';
 import ProctorQuestions from './pages/proctor/Questions';
-import Batches from './pages/proctor/Batches';
+import Batches, { BatchPage } from './pages/proctor/Batches';
 import Admin from './pages/admin/Admin';
 import type { Role } from './lib/types';
 
@@ -25,7 +25,7 @@ const ALLOWED: Record<Route['name'], Role[]> = {
   login: ['learner', 'proctor', 'admin'],
   'change-password': ['learner', 'proctor', 'admin'],
   'learner-home': ['learner'], precheck: ['learner'], exam: ['learner'], 'learner-done': ['learner'],
-  'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'], 'proctor-questions': ['proctor', 'admin'], 'proctor-batches': ['proctor', 'admin'],
+  'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'], 'proctor-questions': ['proctor', 'admin'], 'proctor-batches': ['proctor', 'admin'], 'proctor-batch': ['proctor', 'admin'],
   admin: ['admin'],
 };
 
@@ -33,12 +33,14 @@ function toHash(r: Route): string {
   switch (r.name) {
     case 'precheck': case 'exam': case 'learner-done': case 'proctor-monitor': case 'proctor-review': return `${r.name}--${r.attemptId}`;
     case 'admin': return `admin-${r.tab}`;
+    case 'proctor-batch': return `proctor-batch--${encodeURIComponent(r.batch)}`;
     default: return r.name;
   }
 }
 function fromHash(h: string): Route | null {
   const [name, id] = h.replace(/^#/, '').split('--');
   if (!name) return null;
+  if (name === 'proctor-batch' && id) return { name, batch: decodeURIComponent(id) };
   if (name.startsWith('admin-')) return { name: 'admin', tab: name.slice(6) as never };
   if (id && ['precheck', 'exam', 'learner-done', 'proctor-monitor', 'proctor-review'].includes(name)) return { name, attemptId: id } as Route;
   if (['home', 'login', 'change-password', 'learner-home', 'proctor-live', 'proctor-queue', 'proctor-questions', 'proctor-batches'].includes(name)) return { name } as Route;
@@ -101,6 +103,7 @@ export default function App() {
       case 'proctor-review': return <Review attemptId={view.attemptId} />;
       case 'proctor-questions': return <ProctorQuestions />;
       case 'proctor-batches': return <Batches />;
+      case 'proctor-batch': return <BatchPage key={view.batch} batch={view.batch} tab={view.tab} examId={view.examId} />;
       case 'admin': return <Admin tab={view.tab} />;
     }
   })();

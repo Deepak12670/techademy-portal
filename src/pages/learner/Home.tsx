@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { CalendarDays, CheckCircle2, Clock, FileQuestion, Lock, PlayCircle, ShieldCheck, Trophy } from 'lucide-react';
-import { actions, paperSummary, me, useStore, examOf } from '../../lib/store';
+import { actions, paperSummary, me, useStore, examOf, slotOf, slotProblem } from '../../lib/store';
 import { LearnerShell } from '../../components/Shell';
 import { Button, Card, Pill, fmtDate } from '../../components/ui';
 
@@ -24,6 +24,9 @@ export default function LearnerHome() {
         {mine.map((a, i) => {
           const e = examOf(a, s);
           const open = e.status === 'live' && (a.status === 'not_started' || a.status === 'in_progress' || a.status === 'disconnected');
+          const slot = slotOf(e, u.id);
+          // a slotted exam starts only in the learner's own slot (resuming is always allowed)
+          const notYet = open && a.status === 'not_started' ? slotProblem(e, u.id, s.now) : null;
           return (
             <motion.div key={a.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
               <Card className="overflow-hidden">
@@ -35,14 +38,17 @@ export default function LearnerHome() {
                       {e.status === 'live' && <Pill tone="green"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />Window open</Pill>}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-500">
-                      <span className="flex items-center gap-1.5"><CalendarDays size={14} />{fmtDate(e.date)} · {e.windowStart}–{e.windowEnd}</span>
+                      <span className="flex items-center gap-1.5"><CalendarDays size={14} />{fmtDate(e.date)} · {slot ? `${slot.start}–${slot.end}` : `${e.windowStart}–${e.windowEnd}`}</span>
+                      {slot && <span className="flex items-center gap-1.5 font-semibold text-brand-700" data-testid="my-slot"><Clock size={14} />Your slot: {slot.label}</span>}
                       <span className="flex items-center gap-1.5"><Clock size={14} />{e.durationMin} minutes</span>
                       <span className="flex items-center gap-1.5"><FileQuestion size={14} />{paperSummary(e.questionIds, s)}</span>
                       <span className="flex items-center gap-1.5"><Trophy size={14} />Pass mark {e.passMark}%</span>
                     </div>
                   </div>
                   <div className="shrink-0">
-                    {open ? (
+                    {notYet ? (
+                      <Pill tone="amber"><Lock size={12} /><span data-testid="slot-lock">{notYet}</span></Pill>
+                    ) : open ? (
                       <Button size="lg" onClick={() => actions.navigate(a.status === 'not_started' ? { name: 'precheck', attemptId: a.id } : { name: 'exam', attemptId: a.id })}>
                         <PlayCircle size={18} />{a.status === 'not_started' ? 'Begin check-in' : 'Resume exam'}
                       </Button>
@@ -72,6 +78,8 @@ export default function LearnerHome() {
               <Card key={e.id} className="p-4">
                 <p className="font-medium text-ink-900">{e.title}</p>
                 <p className="mt-1 text-[13px] text-ink-500">{fmtDate(e.date)} · {e.windowStart}–{e.windowEnd} · {e.durationMin} min</p>
+                {slotOf(e, u.id) && <p className="mt-1 text-[13px] font-semibold text-brand-700" data-testid="my-slot">Your slot: {slotOf(e, u.id)!.label} · {slotOf(e, u.id)!.start}–{slotOf(e, u.id)!.end}</p>}
+                {!!e.slots?.length && !slotOf(e, u.id) && <p className="mt-1 text-[13px] text-amber-700">You have no slot yet. Your proctor will give you one.</p>}
               </Card>
             ))}
           </div>

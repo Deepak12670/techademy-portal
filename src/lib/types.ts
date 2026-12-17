@@ -90,6 +90,19 @@ export interface Exam {
   proctorIds: string[];
   resultsReleased: boolean;
   passMark: number; // percent
+  /** time slots on the exam day, each with its learners; empty = one window for the whole batch */
+  slots?: ExamSlot[];
+  /** the time zone the times are in (set by the proctor's device when planning) */
+  timeZone?: string;
+}
+
+export interface ExamSlot { id: string; label: string; start: string; end: string; learnerIds: string[] }
+
+/** What a proctor sets for a batch's exam (Batches → open a batch). Missing fields keep their value. */
+export interface ExamPlan {
+  batch?: string; date?: string; windowStart?: string; windowEnd?: string; slots?: ExamSlot[];
+  durationMin?: number; passMark?: number; rules?: Partial<Pick<ProctorRules, 'webcam' | 'microphone' | 'fullscreen' | 'screenShare' | 'tabSwitchLimit'>>;
+  timeZone?: string;
 }
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
