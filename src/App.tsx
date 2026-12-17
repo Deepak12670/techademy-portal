@@ -16,6 +16,7 @@ import Monitor from './pages/proctor/Monitor';
 import Queue from './pages/proctor/Queue';
 import Review from './pages/proctor/Review';
 import ProctorQuestions from './pages/proctor/Questions';
+import Batches from './pages/proctor/Batches';
 import Admin from './pages/admin/Admin';
 import type { Role } from './lib/types';
 
@@ -24,7 +25,7 @@ const ALLOWED: Record<Route['name'], Role[]> = {
   login: ['learner', 'proctor', 'admin'],
   'change-password': ['learner', 'proctor', 'admin'],
   'learner-home': ['learner'], precheck: ['learner'], exam: ['learner'], 'learner-done': ['learner'],
-  'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'], 'proctor-questions': ['proctor', 'admin'],
+  'proctor-live': ['proctor', 'admin'], 'proctor-monitor': ['proctor', 'admin'], 'proctor-queue': ['proctor', 'admin'], 'proctor-review': ['proctor', 'admin'], 'proctor-questions': ['proctor', 'admin'], 'proctor-batches': ['proctor', 'admin'],
   admin: ['admin'],
 };
 
@@ -40,7 +41,7 @@ function fromHash(h: string): Route | null {
   if (!name) return null;
   if (name.startsWith('admin-')) return { name: 'admin', tab: name.slice(6) as never };
   if (id && ['precheck', 'exam', 'learner-done', 'proctor-monitor', 'proctor-review'].includes(name)) return { name, attemptId: id } as Route;
-  if (['home', 'login', 'change-password', 'learner-home', 'proctor-live', 'proctor-queue', 'proctor-questions'].includes(name)) return { name } as Route;
+  if (['home', 'login', 'change-password', 'learner-home', 'proctor-live', 'proctor-queue', 'proctor-questions', 'proctor-batches'].includes(name)) return { name } as Route;
   return null;
 }
 
@@ -99,6 +100,7 @@ export default function App() {
       case 'proctor-queue': return <Queue />;
       case 'proctor-review': return <Review attemptId={view.attemptId} />;
       case 'proctor-questions': return <ProctorQuestions />;
+      case 'proctor-batches': return <Batches />;
       case 'admin': return <Admin tab={view.tab} />;
     }
   })();

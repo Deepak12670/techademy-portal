@@ -36,6 +36,7 @@ export type Route =
   | { name: 'proctor-queue' }
   | { name: 'proctor-review'; attemptId: string }
   | { name: 'proctor-questions' }
+  | { name: 'proctor-batches' }
   | { name: 'admin'; tab: AdminTab };
 
 export type AdminTab = 'overview' | 'exams' | 'questions' | 'learners' | 'proctors' | 'reports' | 'settings' | 'audit';
@@ -501,6 +502,20 @@ export const actions = {
     if (REMOTE) void Remote.remote.saveExam(e);
     set((s) => ({ exams: s.exams.some((x) => x.id === e.id) ? s.exams.map((x) => (x.id === e.id ? e : x)) : [...s.exams, e], audit: [...s.audit, audit('exam.save', e.id, e.title)] }));
   },
+  /** A proctor schedules one of their exams for a batch: the day and the window it opens and closes.
+   *  Only before the exam goes live. Returns an error message, or null. */
+  scheduleExam(examId: string, batch: string, date: string, start: string, end: string): string | null {
+    const s = state, u = me(s), e = s.exams.find((x) => x.id === examId);
+    if (!e) return 'Choose an exam.';
+    if (!u || !(u.role === 'admin' || e.proctorIds.includes(u.id))) return 'You can only schedule exams you proctor.';
+    if (e.status !== 'draft' && e.status !== 'scheduled') return 'This exam is already live or closed, so its time cannot change.';
+    const err = scheduleProblem(e, batch, date, start, end);
+    if (err) return err;
+    const next: Exam = { ...e, batch, date, windowStart: start, windowEnd: end, status: 'scheduled' };
+    if (REMOTE) void Remote.remote.scheduleExam(examId, batch, date, start, end);
+    set((st) => ({ exams: st.exams.map((x) => (x.id === examId ? next : x)), audit: [...st.audit, audit('exam.schedule', examId, `${batch} · ${date} ${start}–${end}`)] }));
+    return null;
+  },
   deleteExam(id: string) {
     if (REMOTE) void Remote.remote.deleteExam(id);
     set((s) => ({ exams: s.exams.filter((x) => x.id !== id), audit: [...s.audit, audit('exam.delete', id)] }));
@@ -854,3 +869,16 @@ if (REMOTE) {
     else set((s) => ({ loading: false, route: s.route.name === 'home' ? s.route : { name: 'login' } }));
   });
 }
+
+/** Why a schedule is not allowed, or null: the window must be in the future and long enough for the exam. */
+export function scheduleProblem(e: Exam, batch: string, date: string, start: string, end: string, now = Date.now()): string | null {
+  if (!batch) return 'Choose a batch.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return 'Enter the date and both times.';
+  if (end <= start) return 'The exam must close after it opens.';
+  const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  if (mins(end) - mins(start) < e.durationMin) return `The window must be at least ${e.durationMin} minutes, the length of the exam.`;
+  if (windowAt(date, start) <= now) return 'Choose a time in the future.';
+  return null;
+}
+/** The exam window's opening or closing moment, in this device's time zone. */
+export const windowAt = (date: string, hhmm: string) => new Date(`${date}T${hhmm}:00`).getTime();

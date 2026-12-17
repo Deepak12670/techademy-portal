@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, BellRing, Bookmark, BookmarkCheck, Camera, CameraOff, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FlaskConical,
-  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, MonitorUp, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff,
+  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, MonitorUp, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actions, examOf, getState, remainingSec, warningCountOf, useStore, userOf, toast } from '../../lib/store';
@@ -50,7 +50,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   if (fs) beenFs.current = true;
   const [online, setOnline] = useState(navigator.onLine);
   const [warning, setWarning] = useState<{ text: string; type: EventType; title?: string; strong?: boolean } | null>(null);
-  // a strict warning: red, in the middle of the screen, until the learner presses "I understand"
+  // a strict warning: a red alert at the top of the page; hides after 10 s or when dismissed
   const [strict, setStrict] = useState<StrictWarning | null>(null);
   const [confirmAck, setConfirmAck] = useState(false);
   const tabLimit = exam.rules.tabSwitchLimit;
@@ -504,33 +504,29 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       </AnimatePresence>
       <AutoDismiss value={warning && !warning.strong ? warning : null} clear={() => setWarning(null)} />
 
-      {/* strict warning: every rule break, counted towards the limit */}
+      {/* strict warning: a red alert at the top (the exam stays usable); every rule break counts towards the limit */}
       <AnimatePresence>
         {strict && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-center bg-red-950/70 p-4 backdrop-blur-sm" data-testid="strict-warning">
-            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} role="alertdialog" aria-labelledby="strict-title" className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-4 ring-red-600">
-              <div className="flex items-center gap-3 bg-red-600 px-5 py-4 text-white">
-                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20"><AlertTriangle size={24} /></div>
-                <div>
-                  <p className="text-[12px] font-semibold uppercase tracking-wider text-red-100">{strict.closed ? 'Exam closed' : strict.final ? 'Final warning' : `Warning ${strict.count}${strict.limit > 0 ? ` of ${strict.limit}` : ''}`}</p>
-                  <p id="strict-title" className="text-xl font-bold">{strict.title}</p>
-                </div>
-              </div>
-              <div className="p-5">
-                <p className="text-[16px] font-medium leading-relaxed text-ink-900">{strict.text}</p>
+          <motion.div key={strict.count + strict.type} initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} role="alert" aria-labelledby="strict-title"
+            className="fixed inset-x-0 top-[68px] z-[60] mx-auto w-[min(640px,calc(100%-24px))] overflow-hidden rounded-xl bg-red-600 text-white shadow-2xl ring-2 ring-red-700" data-testid="strict-warning">
+            <div className="flex items-start gap-3 px-4 py-3">
+              <AlertTriangle size={22} className="mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-red-100">{strict.closed ? 'Exam closed' : strict.final ? 'Final warning' : `Warning ${strict.count}${strict.limit > 0 ? ` of ${strict.limit}` : ''}`}</p>
+                <p id="strict-title" className="text-[16px] font-bold leading-snug">{strict.title}</p>
+                <p className="mt-0.5 text-[13.5px] leading-snug text-red-50">{strict.text} <span className="font-semibold text-white">{strict.note}</span></p>
                 {strict.limit > 0 && (
-                  <div className="mt-4 flex items-center gap-1.5" aria-label={`${strict.count} of ${strict.limit} warnings`}>
-                    {Array.from({ length: strict.limit }, (_, i) => <span key={i} className={cx('h-2.5 flex-1 rounded-full', i < strict.count ? 'bg-red-600' : 'bg-ink-200')} />)}
+                  <div className="mt-2 flex items-center gap-1" aria-label={`${strict.count} of ${strict.limit} warnings`}>
+                    {Array.from({ length: strict.limit }, (_, i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full', i < strict.count ? 'bg-white' : 'bg-white/30')} />)}
                   </div>
                 )}
-                <p className={cx('mt-3 text-[14px] font-semibold', strict.final || strict.closed ? 'text-red-700' : 'text-ink-700')}>{strict.note}</p>
-                <p className="mt-1 text-[12.5px] text-ink-500">Your proctor has been notified and this is recorded with a snapshot.</p>
-                <Button id="warn-ack" size="lg" variant="danger" className="mt-5 w-full" onClick={() => setStrict(null)}>I understand</Button>
               </div>
-            </motion.div>
+              <button id="warn-ack" onClick={() => setStrict(null)} aria-label="Dismiss warning" className="rounded-md p-1 text-red-100 hover:bg-white/15 hover:text-white"><X size={18} /></button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
+      <AutoDismiss value={strict && !strict.closed ? strict : null} clear={() => setStrict(null)} ms={10000} />
 
       {/* proctor message requiring acknowledgement */}
       <Modal open={!!pendingAck} onClose={() => {}} title={<span className="flex items-center gap-2"><BellRing size={18} className="text-amber-500" />{pendingAck?.kind === 'warning' ? 'Warning from your proctor' : 'Message from your proctor'}</span>}
@@ -698,8 +694,9 @@ function strictWarning(type: EventType, n: number, limit: number): StrictWarning
   return { type, title, text, count: Math.max(0, n), limit, final, closed, note };
 }
 
-function AutoDismiss({ value, clear }: { value: unknown; clear: () => void }) {
-  useEffect(() => { if (!value) return; const t = window.setTimeout(clear, 6000); return () => window.clearTimeout(t); }, [value, clear]);
+function AutoDismiss({ value, clear, ms = 6000 }: { value: unknown; clear: () => void; ms?: number }) {
+  const ref = useRef(clear); ref.current = clear; // a fresh callback each render must not restart the timer
+  useEffect(() => { if (!value) return; const t = window.setTimeout(() => ref.current(), ms); return () => window.clearTimeout(t); }, [value, ms]);
   return null;
 }
 

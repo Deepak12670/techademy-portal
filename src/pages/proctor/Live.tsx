@@ -7,7 +7,7 @@ import { actions, attemptRisk, toast, useStore, type State } from '../../lib/sto
 import { EVENT_META, RISK_ORDER, RISK_STYLE } from '../../lib/risk';
 import type { Attempt, ProctorEvent, RiskLevel } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
-import { Button, Counter, Empty, RiskBadge, SeverityBadge, SimTag, Tabs, ago, cx, fmtTime, hms, initials, inputCls } from '../../components/ui';
+import { Button, Counter, Empty, RiskBadge, SeverityBadge, SimTag, Tabs, ago, cx, fmtTime, initials, inputCls } from '../../components/ui';
 import { AnnounceModal, MessageModal, QuickReplies } from '../../components/proctor';
 import { LiveTile } from '../../components/LiveVideo';
 
@@ -68,10 +68,6 @@ export default function Live() {
 
   // every new event and learner message raises a proctor notification (components/ProctorNotifier)
 
-  // running since the first learner started (demo: the seeded start time)
-  const firstStart = exam ? (s.liveExamStartedAt || Math.min(...Object.values(s.attempts).filter((x) => x.examId === exam.id && x.startedAt).map((x) => x.startedAt!), s.now)) : s.now;
-  const elapsed = exam ? Math.max(0, Math.round((s.now - firstStart) / 1000)) : 0;
-
   return (
     <ProctorShell active="live" right={<span className="hidden items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 md:flex"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />Live · synced {ago(s.now - 1000, s.now)}</span>}>
       {!exam ? <Empty icon={<Radio />} title="No exam is live right now" body="Live exams appear here when their window opens." /> : (
@@ -85,14 +81,10 @@ export default function Live() {
                   {liveExams.length > 1 ? (
                     <select id="live-exam" value={examId} onChange={(e) => setExamId(e.target.value)} className="rounded-md bg-ink-50 px-2 py-1 ring-1 ring-ink-200">{liveExams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select>
                   ) : <span className="font-medium text-ink-700">{exam.title}</span>}
-                  <span>· {exam.id} · window {exam.windowStart}–{exam.windowEnd}</span>
+                  <span>· {exam.id} · {exam.batch}</span>
                 </div>
               </div>
               <div className="ml-auto flex items-center gap-3">
-                <div className="rounded-lg bg-navy-900 px-3 py-1.5 text-white">
-                  <p className="text-[10.5px] text-slate-400">Exam running</p>
-                  <p className="font-mono text-[17px] font-semibold tabular-nums leading-tight">{hms(elapsed)}</p>
-                </div>
                 <Button onClick={() => setAnnounce(true)}><Megaphone size={16} />Announce to all</Button>
               </div>
             </div>

@@ -417,6 +417,8 @@ export const remote = {
     fire(db().from('audit').insert({ action: 'exam.save', target: e.id, detail: e.title, actor: session.userId }));
     refresh('exams');
   },
+  scheduleExam: (id: string, batch: string, date: string, start: string, end: string) =>
+    run(db().rpc('schedule_exam', { p_exam: id, p_batch: batch, p_date: date, p_start: start, p_end: end }), 'Exam not scheduled', ['exams']),
   deleteExam: (id: string) => run(db().from('exams').delete().eq('id', id), 'Exam not deleted', ['exams']),
   releaseResults: async (examId: string, released: boolean) => {
     await run(db().from('exams').update({ results_released: released }).eq('id', examId), 'Not saved', ['exams']);
