@@ -14,7 +14,7 @@ const TYPE_ALIASES: Record<string, QType> = {
   descriptive: 'descriptive', essay: 'descriptive', long: 'descriptive', subjective: 'descriptive', coding: 'coding', code: 'coding', program: 'coding', programming: 'coding',
 };
 
-export interface ImportedQuestion { line: number; question: Question; key: string[]; extra: KeyExtra; problems: string[] }
+export interface ImportedQuestion { line: number | string; question: Question; key: string[]; extra: KeyExtra; problems: string[] }
 
 export const TRUE_FALSE = [{ id: 'T', text: 'True' }, { id: 'F', text: 'False' }];
 const LETTERS = 'ABCDEF';
@@ -58,11 +58,29 @@ export function questionProblems(q: Question, key: string[], extra: KeyExtra): s
 }
 
 /** One row (CSV) or object (JSON) to a question. Column names are case-insensitive. */
-function fromRecord(r: Record<string, unknown>, line: number, i: number): ImportedQuestion {
+export function fromRecord(r: Record<string, unknown>, line: number, i: number): ImportedQuestion {
   const g = (k: string) => String(r[k] ?? '').trim();
-  const type = TYPE_ALIASES[g('type').toLowerCase()] ?? (g('type').toLowerCase() as QType);
-  const opts = Array.isArray(r.options) ? (r.options as unknown[]).map(String) : LETTERS.split('').map((l) => g('option_' + l.toLowerCase())).filter(Boolean);
-  const ans = Array.isArray(r.answer) ? (r.answer as unknown[]).map((x) => String(x).trim()) : split(r.answer);
+  const opts = Array.isArray(r.options) ? (r.options as unknown[]).map(String).filter((x) => x.trim()) : LETTERS.split('').map((l) => g('option_' + l.toLowerCase())).filter(Boolean);
+  let ans = Array.isArray(r.answer) ? (r.answer as unknown[]).map((x) => String(x).trim()).filter(Boolean) : split(r.answer);
+  // "A, C" or "A;C" or "AC" → letters; "2" → B; the option's own text → its letter
+  if (opts.length && ans.length === 1) {
+    const parts = ans[0].split(/\s*[,;&/]\s*|\s+and\s+/i).map((x) => x.trim().replace(/^\(?([A-Fa-f])[).]?$/, '$1')).filter(Boolean);
+    if (parts.length > 1 && parts.every((x) => /^[A-Fa-f]$/.test(x))) ans = parts;
+    else if (/^[A-Fa-f]{2,6}$/.test(ans[0]) && opts.length >= ans[0].length && !opts.some((o) => o.toLowerCase() === ans[0].toLowerCase())) ans = ans[0].split('');
+  }
+  if (opts.length) ans = ans.map((a) => {
+    const m = /^\(?([A-Fa-f])[).]?$/.exec(a); if (m) return m[1].toUpperCase();
+    if (/^[1-6]$/.test(a) && +a <= opts.length) return LETTERS[+a - 1];
+    const j = opts.findIndex((o) => o.trim().toLowerCase() === a.toLowerCase()); return j >= 0 ? LETTERS[j] : a;
+  });
+  // no "type" given: work it out from what the row has
+  const given = g('type').toLowerCase();
+  const isTF = (a: string[]) => a.length === 1 && /^(t|f|true|false|yes|no)$/i.test(a[0]);
+  const type: QType = TYPE_ALIASES[given] ?? (given ? (given as QType)
+    : r.tests || r.samples || g('test_inputs') || g('sample_input') ? 'coding'
+    : opts.length ? (opts.length === 2 && opts.every((o) => /^(true|false)$/i.test(o.trim())) ? 'truefalse' : ans.length > 1 ? 'multi' : 'single')
+    : isTF(ans) ? 'truefalse' : ans.length && /^-?\d+(\.\d+)?$/.test(ans[0]) ? 'numeric' : ans.length ? 'fill' : 'descriptive');
+  if (type === 'truefalse' && opts.length === 2 && ans.length === 1 && /^[AB]$/.test(ans[0])) ans = [opts[ans[0] === 'A' ? 0 : 1]];
   const diff = g('difficulty') ? g('difficulty')[0].toUpperCase() + g('difficulty').slice(1).toLowerCase() : 'Medium';
   const question: Question = {
     id: g('id') || newQuestionId(i), domain: g('topic') || g('domain') || 'General', type, marks: Number(g('marks') || (type === 'coding' ? 10 : type === 'descriptive' ? 5 : 1)),
@@ -77,7 +95,7 @@ function fromRecord(r: Record<string, unknown>, line: number, i: number): Import
   } else if (type === 'truefalse') {
     question.options = TRUE_FALSE;
     const a = (ans[0] ?? '').toLowerCase();
-    key = a.startsWith('t') ? ['T'] : a.startsWith('f') ? ['F'] : [];
+    key = a.startsWith('t') || a === 'yes' ? ['T'] : a.startsWith('f') || a === 'no' ? ['F'] : [];
   } else if (type === 'fill') key = ans;
   else if (type === 'numeric') key = [ans[0] ?? '', ...(g('tolerance') ? [g('tolerance')] : [])];
   else if (type === 'descriptive') {

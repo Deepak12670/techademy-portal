@@ -86,7 +86,18 @@ Each admin endpoint checks the caller's Supabase access token and that the calle
 
 **Formats:** single choice, multiple choice, true/false, fill in the blank (accepted answers, capitals and spaces ignored), numeric (value ± tolerance), descriptive (optional word limit and model answer; marked by a proctor) and coding.
 
-**Question bank** (Admin → Questions, and Proctor → *Question bank*): add or edit questions of every format, or **Upload questions** from a CSV (Excel / Google Sheets) or JSON file, with a preview that lists the problems in each row before anything is saved. Download the templates from the upload window. CSV columns: `type, topic, difficulty, marks, question, option_a … option_f, answer, tolerance, word_limit, model_answer, languages, starter_code, sample_input, sample_output, test_inputs, test_outputs`. Several correct answers are separated with `|` (`A|C`); several tests in one cell with a line holding only `---`. Proctors edit and delete only their own questions, and add questions to the exams they proctor before those go live; admins can do everything.
+**Question bank** (Admin → Questions, and Proctor → *Question bank*): add or edit questions of every format, or **Upload questions** from a file, with a preview that lists the problems in each question before anything is saved. Download the templates from the upload window. Files are read in the browser:
+
+| File | How questions are written |
+|---|---|
+| Excel `.xlsx`, CSV, TSV; tables in Word or HTML | one question per row; the first row names the columns (`question`, `option a`…, `answer`, …; common names like *Correct answer*, *Subject*, *Points* are understood). Every sheet is read |
+| Word `.docx`, PDF, text `.txt`, Markdown, HTML | numbered questions (`1.`), options on their own lines (`A)` `B)`), then `Answer: B`. Optional lines `Type:`, `Topic:`, `Marks:`, `Tolerance:`, `Word limit:`, `Model answer:`, `Sample input:` / `Sample output:`, `Test input:` / `Test output:` (coding). Aiken format works too |
+| JSON | this portal's format (template) |
+| XML | Moodle XML export: multiple choice, true/false, short answer, numerical, essay |
+
+When no type is given it is worked out: options → single or multiple choice; True/False → true/false; a number → numeric; text → fill in the blank; no answer → descriptive; samples or tests → coding. Old `.xls`, `.doc`, slides and pictures cannot be read (save them as `.xlsx`, `.docx` or PDF first); scanned PDFs have no text to read.
+
+CSV / Excel columns: `type, topic, difficulty, marks, question, option_a … option_f, answer, tolerance, word_limit, model_answer, languages, starter_code, sample_input, sample_output, test_inputs, test_outputs`. Several correct answers are separated with `|` (`A|C`); several tests in one cell with a line holding only `---`. Proctors edit and delete only their own questions, and add questions to the exams they proctor before those go live; admins can do everything.
 
 **Coding:** the learner chooses the language (38 languages; a question may allow only some), writes in a black editor next to the white problem statement, and presses **Run** to check the sample tests or their own input. After submit, the answer is run against the hidden tests and gets marks × passed ÷ total. A proctor can re-run the hidden tests or override the marks.
 

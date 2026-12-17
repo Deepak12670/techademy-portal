@@ -2,8 +2,9 @@ import { BookOpen, Check, Download, FileUp, FlaskConical, ListPlus, Pencil, Plus
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { actions, me, toast, useStore, type TestResult } from '../../lib/store';
 import type { Exam, KeyExtra, Question, QType, TestCase } from '../../lib/types';
-import { newQuestionId, parseQuestionFile, QUESTION_CSV_TEMPLATE, QUESTION_JSON_TEMPLATE, QUESTION_TYPES, questionProblems, TRUE_FALSE, type ImportedQuestion } from '../../lib/questionImport';
+import { newQuestionId, QUESTION_CSV_TEMPLATE, QUESTION_JSON_TEMPLATE, QUESTION_TYPES, questionProblems, TRUE_FALSE, type ImportedQuestion } from '../../lib/questionImport';
 import { TYPE_LABEL } from '../../../shared/grading';
+import { QUESTION_FILE_ACCEPT, QUESTION_FILE_KINDS, QUESTION_TEXT_TEMPLATE, readQuestionFile } from '../../lib/questionFiles';
 import { allowedLanguages, LANGUAGE_BY_ID, LANGUAGES, starterFor } from '../../../shared/languages';
 import { Button, Card, Empty, Field, Modal, Pill, cx, inputCls } from '../../components/ui';
 
@@ -340,18 +341,22 @@ function UploadQuestions({ exams, onClose }: { exams: Exam[]; onClose: () => voi
   const [toExam, setToExam] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  const [reading, setReading] = useState(false);
+  const [drag, setDrag] = useState(false);
   const good = items.filter((x) => !x.problems.length);
   const bad = items.length - good.length;
 
   const read = async (f: File | undefined) => {
     if (!f) return;
-    setErr('');
-    if (f.size > 2_000_000) { setErr('The file is larger than 2 MB. Split it into smaller files.'); return; }
-    const text = await f.text();
-    const list = parseQuestionFile(f.name, text);
-    if (!list.length) { setErr('No questions found in the file. Check that the first row has the column names.'); return; }
-    if (list.length > 500) { setErr('At most 500 questions per upload.'); return; }
-    setFile(f.name);
+    setErr(''); setNote(''); setItems([]); setFile(f.name); setReading(true);
+    const r = await readQuestionFile(f);
+    setReading(false);
+    if (r.error) { setErr(r.error); return; }
+    const list = r.items;
+    if (!list.length) { setErr('No questions found in the file.'); return; }
+    if (list.length > 500) { setErr('At most 500 questions per upload. Split the file.'); return; }
+    setNote(r.note ?? '');
     setItems(list.map((x) => ({ ...x, question: { ...x.question, createdBy: user.id } })));
   };
   const save = async () => {
@@ -379,18 +384,23 @@ function UploadQuestions({ exams, onClose }: { exams: Exam[]; onClose: () => voi
     </>}>
       <div className="space-y-3">
         <div className="rounded-lg bg-ink-50 p-3 text-[13px] text-ink-700">
-          <p>Upload a <b>CSV</b> (from Excel or Google Sheets) or a <b>JSON</b> file. Every format is supported: single choice, multiple choice, true/false, fill in the blank, numeric, descriptive and coding.</p>
-          <p className="mt-1">CSV: one question per row. Several correct answers are separated with <code className="rounded bg-white px-1">|</code> (e.g. <code className="rounded bg-white px-1">A|C</code>); for coding, several tests in one cell are separated by a line with only <code className="rounded bg-white px-1">---</code>. Leave <i>languages</i> empty to allow every language, or list ids such as <code className="rounded bg-white px-1">python|java|cpp</code>.</p>
+          <p>Upload <b>{QUESTION_FILE_KINDS}</b>. Every question format is supported: single choice, multiple choice, true/false, fill in the blank, numeric, descriptive and coding. You check every question in the preview before anything is saved.</p>
+          <p className="mt-1"><b>Word, PDF, text, web page:</b> number each question (1. 2. 3.), put options on their own lines as <code className="rounded bg-white px-1">A)</code> <code className="rounded bg-white px-1">B)</code>, and add a line <code className="rounded bg-white px-1">Answer: B</code>. The format is worked out by itself; see the text template for written and coding questions.</p>
+          <p className="mt-1"><b>Excel, CSV, tables in Word or a web page:</b> one question per row; the first row names the columns. Several correct answers are separated with <code className="rounded bg-white px-1">|</code> (e.g. <code className="rounded bg-white px-1">A|C</code>); for coding, several tests in one cell are separated by a line with only <code className="rounded bg-white px-1">---</code>. Leave <i>languages</i> empty to allow every language, or list ids such as <code className="rounded bg-white px-1">python|java|cpp</code>.</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => download('questions-template.csv', QUESTION_CSV_TEMPLATE, 'text/csv')}><Download size={14} />CSV template</Button>
+            <Button size="sm" variant="secondary" onClick={() => download('questions-template.csv', QUESTION_CSV_TEMPLATE, 'text/csv')}><Download size={14} />Excel / CSV template</Button>
+            <Button size="sm" variant="secondary" onClick={() => download('questions-template.txt', QUESTION_TEXT_TEMPLATE, 'text/plain')}><Download size={14} />Word / PDF / text template</Button>
             <Button size="sm" variant="secondary" onClick={() => download('questions-template.json', QUESTION_JSON_TEMPLATE, 'application/json')}><Download size={14} />JSON template</Button>
           </div>
         </div>
-        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ink-200 px-4 py-6 text-[14px] text-ink-600 hover:border-brand-400 hover:bg-brand-50/30">
-          <FileUp size={18} />{file ? <span><b>{file}</b> · choose another file</span> : 'Choose a .csv or .json file'}
-          <input id="qb-file" type="file" accept=".csv,.json,text/csv,application/json" className="sr-only" onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ''; }} />
+        <label onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); void read(e.dataTransfer.files?.[0]); }}
+          className={cx('flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center text-[14px] text-ink-600 hover:border-brand-400 hover:bg-brand-50/30', drag ? 'border-brand-500 bg-brand-50/50' : 'border-ink-200')}>
+          <span className="flex items-center gap-2"><FileUp size={18} />{reading ? <span>Reading <b>{file}</b>…</span> : file ? <span><b>{file}</b> · choose another file</span> : 'Choose a file, or drop it here'}</span>
+          <span className="text-[12px] text-ink-500">.xlsx · .csv · .tsv · .docx · .pdf · .html · .txt · .md · .json · .xml (Moodle)</span>
+          <input id="qb-file" type="file" accept={QUESTION_FILE_ACCEPT} className="sr-only" onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ''; }} />
         </label>
-        {err && <p className="rounded-lg bg-red-50 p-2 text-[13px] text-red-700">{err}</p>}
+        {err && <p className="rounded-lg bg-red-50 p-2 text-[13px] text-red-700" id="qb-err">{err}</p>}
+        {note && <p className="rounded-lg bg-amber-50 p-2 text-[13px] text-amber-800" id="qb-note">{note}</p>}
         {items.length > 0 && (
           <>
             <div className="max-h-[40vh] overflow-auto rounded-lg ring-1 ring-ink-200 scrollbar-thin">
