@@ -30,14 +30,14 @@ npm run typecheck      # app + server functions
 ### 1. Supabase (database, sign-in, storage)
 
 1. Create a project at supabase.com. From **Project Settings → API** copy the **Project URL**, the **anon public** key and the **service_role** key.
-2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the two files in `supabase/migrations/` into **SQL Editor** and run them, oldest first: `20261216000000_techademy.sql`, then `20261217000000_formats_coding_resume.sql` (question formats, coding, marking, resume). They create the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
+2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the three files in `supabase/migrations/` into **SQL Editor** and run them, oldest first: `20261216000000_techademy.sql`, then `20261217000000_formats_coding_resume.sql` (question formats, coding, marking, resume), then `20261218000000_coding_after_mcqs.sql` (MCQs first, coding questions after them). They create the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
 3. **Authentication → Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (accounts are made by the admin only). Leave "Confirm email" as it is: admin-made accounts are created already confirmed, so no email is ever sent.
 4. **Authentication → Rate Limits**: raise *sign-ups and sign-ins* (default 30 per 5 minutes **per IP address**). A classroom behind one internet connection counts as one IP, so set it above the size of your largest batch, e.g. 300.
 5. Optional: **Authentication → Policies** (passwords): minimum length 8.
 
 ### 2. Dummy data
 
-Easiest: open `supabase/seed.sql`, paste it into **Supabase → SQL Editor** and click **Run** (after both migrations). No Node needed.
+Easiest: open `supabase/seed.sql`, paste it into **Supabase → SQL Editor** and click **Run** (after the migrations). No Node needed.
 
 Or, on your own computer (never in the browser), with the keys in `.env.local` (copy `.env.example`):
 
@@ -85,6 +85,8 @@ Each admin endpoint checks the caller's Supabase access token and that the calle
 ## Questions, coding and marking
 
 **Formats:** single choice, multiple choice, true/false, fill in the blank (accepted answers, capitals and spaces ignored), numeric (value ± tolerance), descriptive (optional word limit and model answer; marked by a proctor) and coding.
+
+**Exam sections:** every paper shows the MCQs first (section 1) and the coding questions after them (section 2). Add the coding questions to an exam like any other question; the order is set when the learner starts. In the exam, the section tabs and the *Go to coding* tick box switch between the two sections at any time, and each section returns to the question the learner left. The demo data gives every exam 2 coding questions (`src/data/coding.json`, and `scripts/seed-data.json` for the database).
 
 **Question bank** (Admin → Questions, and Proctor → *Question bank*): add or edit questions of every format, or **Upload questions** from a file, with a preview that lists the problems in each question before anything is saved. Download the templates from the upload window. Files are read in the browser:
 

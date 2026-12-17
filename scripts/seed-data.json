@@ -869,6 +869,94 @@
      }
     ]
    }
+  },
+  {
+   "id": "C01",
+   "domain": "Compute",
+   "type": "coding",
+   "marks": 10,
+   "difficulty": "Easy",
+   "options": [],
+   "text": "A monitoring tool lists your servers. The first line has N. Each of the next N lines has a server name and its state (running, stopped or pending), separated by a space.\n\nPrint how many servers are running.",
+   "coding": {
+    "languages": [],
+    "samples": [
+     {
+      "input": "4\nweb-1 running\nweb-2 stopped\ndb-1 running\ncache-1 pending",
+      "output": "2"
+     },
+     {
+      "input": "2\napi-1 stopped\napi-2 stopped",
+      "output": "0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "C02",
+   "domain": "Billing",
+   "type": "coding",
+   "marks": 10,
+   "difficulty": "Easy",
+   "options": [],
+   "text": "Work out a monthly compute bill. The first line has N. Each of the next N lines has the hours a server ran and its price per hour in cents, separated by a space.\n\nPrint the total in dollars with exactly two decimals (for example 7.05).",
+   "coding": {
+    "languages": [],
+    "samples": [
+     {
+      "input": "2\n10 25\n3 150",
+      "output": "7.00"
+     },
+     {
+      "input": "1\n7 15",
+      "output": "1.05"
+     }
+    ]
+   }
+  },
+  {
+   "id": "C03",
+   "domain": "Storage",
+   "type": "coding",
+   "marks": 10,
+   "difficulty": "Medium",
+   "options": [],
+   "text": "Find the largest storage bucket. The first line has N. Each of the next N lines has a bucket name and its size in GB, separated by a space.\n\nPrint the name of the largest bucket. If two buckets have the same size, print the one that comes first.",
+   "coding": {
+    "languages": [],
+    "samples": [
+     {
+      "input": "3\nlogs 120\nimages 450\nbackups 300",
+      "output": "images"
+     },
+     {
+      "input": "2\na 5\nb 5",
+      "output": "a"
+     }
+    ]
+   }
+  },
+  {
+   "id": "C04",
+   "domain": "Networking",
+   "type": "coding",
+   "marks": 10,
+   "difficulty": "Medium",
+   "options": [],
+   "text": "A subnet is written in CIDR form, like 10.0.0.0/24. The number after the slash is the prefix length P (0 to 32), and the subnet holds 2^(32 − P) addresses.\n\nRead one CIDR block and print how many addresses it holds.",
+   "coding": {
+    "languages": [],
+    "samples": [
+     {
+      "input": "10.0.0.0/24",
+      "output": "256"
+     },
+     {
+      "input": "192.168.1.8/30",
+      "output": "4"
+     }
+    ]
+   }
   }
  ],
  "answerKey": {
@@ -1011,7 +1099,9 @@
     "Q123",
     "Q124",
     "Q125",
-    "Q126"
+    "Q126",
+    "C01",
+    "C02"
    ],
    "shuffle": true,
    "rules": {
@@ -1055,7 +1145,9 @@
     "Q117",
     "Q118",
     "Q119",
-    "Q120"
+    "Q120",
+    "C01",
+    "C03"
    ],
    "shuffle": true,
    "rules": {
@@ -1092,7 +1184,9 @@
     "Q119",
     "Q121",
     "Q123",
-    "Q125"
+    "Q125",
+    "C03",
+    "C04"
    ],
    "shuffle": true,
    "rules": {
@@ -1134,7 +1228,9 @@
     "Q122",
     "Q123",
     "Q125",
-    "Q126"
+    "Q126",
+    "C02",
+    "C04"
    ],
    "shuffle": true,
    "rules": {
@@ -1180,7 +1276,9 @@
     "Q123",
     "Q124",
     "Q125",
-    "Q126"
+    "Q126",
+    "C04",
+    "C01"
    ],
    "shuffle": true,
    "rules": {
@@ -1204,7 +1302,10 @@
    "windowStart": "09:30",
    "windowEnd": "12:30",
    "durationMin": 90,
-   "questionIds": [],
+   "questionIds": [
+    "C02",
+    "C03"
+   ],
    "shuffle": true,
    "rules": {
     "webcam": true,
@@ -1289,6 +1390,86 @@
     {
      "input": "  spaced   out  words ",
      "output": "words out spaced"
+    }
+   ]
+  },
+  "C01": {
+   "tests": [
+    {
+     "input": "1\nsolo running",
+     "output": "1"
+    },
+    {
+     "input": "3\na running\nb running\nc running",
+     "output": "3"
+    },
+    {
+     "input": "5\nx pending\ny running\nz stopped\nw running\nv running",
+     "output": "3"
+    },
+    {
+     "input": "2\nr1 stopped\nr2 pending",
+     "output": "0"
+    }
+   ]
+  },
+  "C02": {
+   "tests": [
+    {
+     "input": "1\n0 999",
+     "output": "0.00"
+    },
+    {
+     "input": "3\n1 1\n1 2\n1 3",
+     "output": "0.06"
+    },
+    {
+     "input": "2\n720 12\n100 4",
+     "output": "90.40"
+    },
+    {
+     "input": "4\n5 5\n5 5\n5 5\n5 5",
+     "output": "1.00"
+    }
+   ]
+  },
+  "C03": {
+   "tests": [
+    {
+     "input": "1\nonly 0",
+     "output": "only"
+    },
+    {
+     "input": "4\nx 10\ny 30\nz 30\nw 2",
+     "output": "y"
+    },
+    {
+     "input": "3\nbig 1000000\nsmall 1\nmid 500",
+     "output": "big"
+    },
+    {
+     "input": "5\np 7\nq 8\nr 9\ns 9\nt 1",
+     "output": "r"
+    }
+   ]
+  },
+  "C04": {
+   "tests": [
+    {
+     "input": "10.1.2.3/32",
+     "output": "1"
+    },
+    {
+     "input": "172.16.0.0/16",
+     "output": "65536"
+    },
+    {
+     "input": "0.0.0.0/0",
+     "output": "4294967296"
+    },
+    {
+     "input": "10.0.0.0/20",
+     "output": "4096"
     }
    ]
   }

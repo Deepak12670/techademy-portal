@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { CalendarDays, CheckCircle2, Clock, FileQuestion, Lock, PlayCircle, ShieldCheck, Trophy } from 'lucide-react';
-import { actions, me, useStore, examOf } from '../../lib/store';
+import { actions, paperSummary, me, useStore, examOf } from '../../lib/store';
 import { LearnerShell } from '../../components/Shell';
 import { Button, Card, Pill, fmtDate } from '../../components/ui';
 
@@ -37,7 +37,7 @@ export default function LearnerHome() {
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-500">
                       <span className="flex items-center gap-1.5"><CalendarDays size={14} />{fmtDate(e.date)} · {e.windowStart}–{e.windowEnd}</span>
                       <span className="flex items-center gap-1.5"><Clock size={14} />{e.durationMin} minutes</span>
-                      <span className="flex items-center gap-1.5"><FileQuestion size={14} />{e.questionIds.length} questions</span>
+                      <span className="flex items-center gap-1.5"><FileQuestion size={14} />{paperSummary(e.questionIds, s)}</span>
                       <span className="flex items-center gap-1.5"><Trophy size={14} />Pass mark {e.passMark}%</span>
                     </div>
                   </div>

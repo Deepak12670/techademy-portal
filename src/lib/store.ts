@@ -3,9 +3,9 @@ import { useSyncExternalStore } from 'react';
 import type {
   AnswerMark, Attempt, AuditEntry, ChatMessage, Decision, EventType, Exam, KeyExtra, ProctorEvent, Question, Role, RiskWeights, SnapshotSpec, User,
 } from './types';
-import { codingMarks, isAnswered, objectiveCorrect, outputsMatch } from '../../shared/grading';
+import { codingLast, codingMarks, isAnswered, objectiveCorrect, outputsMatch } from '../../shared/grading';
 import { browserCanRun, runInBrowser } from './runner';
-import { buildSeed, sameSet, sceneFor, shuffle, rng, type SeedState } from '../data/seed';
+import { SOLUTIONS, buildSeed, sameSet, sceneFor, shuffle, rng, type SeedState } from '../data/seed';
 import { DEFAULT_WEIGHTS, EVENT_META, riskLevel, riskScore } from './risk';
 import { BACKEND_MODE } from './backend';
 import * as Remote from './remote';
@@ -60,7 +60,7 @@ export interface State extends SeedState {
 /** Demo accounts all start with this password. */
 export const DEMO_PASSWORD = 'Demo@2026';
 
-const KEY = 'techademy-demo-v3'; // bump when the seed changes so saved demos pick it up
+const KEY = 'techademy-demo-v4'; // bump when the seed changes so saved demos pick it up
 const TAB = Math.random().toString(36).slice(2);
 
 const emptyState = (): State => ({
@@ -227,6 +227,13 @@ export interface CodeRun { engine?: 'judge0' | 'browser'; results?: TestResult[]
 let runner: 'unknown' | 'judge0' | 'none' = REMOTE ? 'unknown' : 'none';
 export const codeRunner = () => runner;
 /** Does the attempt have a coding answer to run against the hidden tests? */
+/** "24 MCQs + 2 coding" when the questions are visible, else "26 questions". */
+export function paperSummary(ids: string[], s: State = state) {
+  const qs = ids.map((id) => s.questions.find((q) => q.id === id));
+  if (qs.some((q) => !q)) return `${ids.length} questions`;
+  const code = qs.filter((q) => q!.type === 'coding').length;
+  return code ? `${ids.length - code} MCQs + ${code} coding` : `${ids.length} questions`;
+}
 export const hasCoding = (a: Attempt, s: State = state) => a.questionOrder.some((id) => s.questions.find((q) => q.id === id)?.type === 'coding' && !!a.answers[id]?.[1]?.trim());
 
 async function runLocally(language: string, code: string, tests: { input: string; output: string | null }[]): Promise<CodeRun> {
@@ -312,7 +319,8 @@ export const actions = {
       set((s) => ({ audit: [...s.audit, audit('attempt.resume', attemptId)] }));
       return null;
     }
-    const order = exam.shuffle ? shuffle(exam.questionIds, rng(Date.now() % 1e6)) : exam.questionIds.slice();
+    // MCQs first (shuffled when the exam shuffles), then the coding questions
+    const order = codingLast(exam.shuffle ? shuffle(exam.questionIds, rng(Date.now() % 1e6)) : exam.questionIds.slice(), (id) => state.questions.find((q) => q.id === id)?.type === 'coding');
     patchAttempt(attemptId, { status: 'in_progress', startedAt: Date.now(), questionOrder: order, currentIndex: 0, camera: 'on', mic: exam.rules.microphone ? 'on' : 'off', lastActivity: 'Started exam', lastActivityAt: Date.now() });
     set((s) => ({ audit: [...s.audit, audit('attempt.start', attemptId)] }));
     return null;
@@ -727,10 +735,19 @@ function simTick() {
       if (R() < 0.12 && answered < a.questionOrder.length) {
         const q = a.questionOrder[answered];
         const key = s.answerKey[q] ?? ['A'];
-        const ans = R() < 0.7 ? key.slice() : ['A', 'B', 'C', 'D'].filter((x) => !key.includes(x)).slice(0, key.length);
+        const coding = s.questions.find((x) => x.id === q)?.type === 'coding';
+        const ans = coding ? ['python', SOLUTIONS[q] ?? 'print(0)'] : R() < 0.7 ? key.slice() : ['A', 'B', 'C', 'D'].filter((x) => !key.includes(x)).slice(0, key.length);
         next = { ...a, answers: { ...a.answers, [q]: ans }, currentIndex: Math.min(answered + 1, a.questionOrder.length - 1), lastActivity: `Answering question ${answered + 2 > a.questionOrder.length ? a.questionOrder.length : answered + 2}`, lastActivityAt: now, face: 'ok' };
       } else if (answered >= a.questionOrder.length && R() < 0.05) {
-        next = { ...a, status: 'submitted', submittedAt: now, score: grade(a, s).score, lastActivity: 'Exam submitted', lastActivityAt: now };
+        // simulated candidates' coding answers are the reference solutions: full marks from the hidden tests
+        const marks: Record<string, AnswerMark> = { ...a.marks };
+        for (const qid of a.questionOrder) {
+          const q = s.questions.find((x) => x.id === qid);
+          const n = s.keyExtra[qid]?.tests?.length ?? 0;
+          if (q?.type === 'coding' && a.answers[qid]?.[1] && n) marks[qid] = { awarded: q.marks, auto: { passed: n, total: n, engine: 'browser', at: now } };
+        }
+        const g = grade({ ...a, marks }, s);
+        next = { ...a, status: 'submitted', submittedAt: now, marks: g.marks, score: g.score, gradingPending: g.pending, lastActivity: 'Exam submitted', lastActivityAt: now };
       } else if (a.face !== 'ok' && R() < 0.3) {
         next = { ...a, face: 'ok', camera: 'on', mic: 'on' };
       } else if (R() < 0.004) {

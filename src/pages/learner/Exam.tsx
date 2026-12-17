@@ -251,8 +251,31 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     setSavedAt(Date.now());
   };
   const go = (i: number) => actions.setIndex(attemptId, Math.max(0, Math.min(order.length - 1, i)));
-  nextRef.current = () => (idx < order.length - 1 ? go(idx + 1) : setConfirm(true));
   const done = (id: string) => isAnswered(qmap[id]?.type ?? 'single', a.answers[id]);
+
+  /* -------- sections: the MCQs first, then the coding questions -------- */
+  const isCode = (id: string) => qmap[id]?.type === 'coding';
+  const mcqIdx = order.map((_, i) => i).filter((i) => !isCode(order[i]));
+  const codeIdx = order.map((_, i) => i).filter((i) => isCode(order[i]));
+  const sectioned = mcqIdx.length > 0 && codeIdx.length > 0;
+  const inCoding = isCode(order[idx]);
+  const secList = sectioned ? (inCoding ? codeIdx : mcqIdx) : order.map((_, i) => i);
+  const pos = Math.max(0, secList.indexOf(idx));
+  const nextIdx = secList[pos + 1] as number | undefined;
+  const prevIdx = secList[pos - 1] as number | undefined;
+  // remember where the learner was in each section, so switching back returns to the same question
+  const lastIn = useRef<{ mcq?: number; code?: number }>({});
+  useEffect(() => { lastIn.current[inCoding ? 'code' : 'mcq'] = idx; }, [idx, inCoding]);
+  const openSection = (coding: boolean) => {
+    if (coding === inCoding) return;
+    const list = coding ? codeIdx : mcqIdx;
+    const back = lastIn.current[coding ? 'code' : 'mcq'];
+    go(back != null && list.includes(back) ? back : list.find((i) => !done(order[i])) ?? list[0]);
+  };
+  const mcqDone = mcqIdx.filter((i) => done(order[i])).length;
+  const codeDone = codeIdx.filter((i) => done(order[i])).length;
+  const toCoding = sectioned && !inCoding && nextIdx === undefined;
+  nextRef.current = () => (nextIdx !== undefined ? go(nextIdx) : toCoding ? openSection(true) : setConfirm(true));
   const saveText = (v: string[]) => { actions.saveAnswer(attemptId, q.id, v); setSavedAt(Date.now()); };
   const answeredCount = order.filter(done).length;
   const markedCount = a.marked.length;
@@ -304,9 +327,21 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       {/* ===== body ===== */}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:p-5 lg:flex-row lg:overflow-hidden">
         {/* question */}
-        <section className="flex min-h-0 flex-1 flex-col rounded-xl bg-white shadow-card ring-1 ring-ink-200/80">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-ink-200/80">
+          {sectioned && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-ink-200 bg-ink-50 px-3 py-2.5 sm:px-4" data-testid="section-bar">
+              <div role="tablist" aria-label="Exam sections" className="flex gap-1.5">
+                <SectionTab id="section-mcq" n={1} label="MCQs" done={mcqDone} total={mcqIdx.length} on={!inCoding} onClick={() => openSection(false)} />
+                <SectionTab id="section-coding" n={2} label="Coding" done={codeDone} total={codeIdx.length} on={inCoding} onClick={() => openSection(true)} />
+              </div>
+              <label className={cx('ml-auto flex cursor-pointer select-none items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium ring-1 transition', inCoding ? 'bg-navy-900 text-white ring-navy-900' : 'bg-white text-ink-800 ring-ink-200 hover:ring-ink-300')}>
+                <input id="coding-switch" type="checkbox" className="h-4 w-4 accent-brand-600" checked={inCoding} onChange={(e) => openSection(e.target.checked)} />
+                {inCoding ? 'Coding section · untick to go back to MCQs' : `Go to coding (${codeIdx.length} question${codeIdx.length === 1 ? '' : 's'})`}
+              </label>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-5 py-3.5">
-            <h2 className="text-[15px] font-semibold text-ink-900">Question {idx + 1} <span className="font-normal text-ink-400">of {order.length}</span></h2>
+            <h2 className="text-[15px] font-semibold text-ink-900" data-testid="q-heading">{sectioned && inCoding ? 'Coding question' : 'Question'} {pos + 1} <span className="font-normal text-ink-400">of {secList.length}</span></h2>
             <Pill tone="blue">{q.domain}</Pill>
             <Pill tone={q.type === 'coding' ? 'violet' : 'slate'}>{TYPE_LABEL[q.type]}</Pill>
             <Pill>{q.marks} marks</Pill>
@@ -365,11 +400,15 @@ export default function Exam({ attemptId }: { attemptId: string }) {
               {a.marked.includes(q.id) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}{a.marked.includes(q.id) ? 'Marked for review' : 'Mark for review'}
             </Button>
             <div className="ml-auto flex gap-2">
-              <Button variant="secondary" onClick={() => go(idx - 1)} disabled={idx === 0}><ChevronLeft size={16} />Previous</Button>
-              {idx < order.length - 1
-                ? <Button onClick={() => go(idx + 1)}>Save & next<ChevronRight size={16} /></Button>
-                : <Button variant="success" onClick={() => setConfirm(true)}>Review & submit</Button>}
-              {idx < order.length - 1 && <Button variant="danger" className="hidden sm:inline-flex" onClick={() => setConfirm(true)}>Submit exam</Button>}
+              {prevIdx === undefined && sectioned && inCoding
+                ? <Button id="back-to-mcq" variant="secondary" onClick={() => openSection(false)}><ChevronLeft size={16} />Back to MCQs</Button>
+                : <Button variant="secondary" onClick={() => prevIdx !== undefined && go(prevIdx)} disabled={prevIdx === undefined}><ChevronLeft size={16} />Previous</Button>}
+              {nextIdx !== undefined
+                ? <Button onClick={() => go(nextIdx)}>Save & next<ChevronRight size={16} /></Button>
+                : toCoding
+                  ? <Button id="go-coding" onClick={() => openSection(true)}>Save & go to coding<ChevronRight size={16} /></Button>
+                  : <Button variant="success" onClick={() => setConfirm(true)}>Review & submit</Button>}
+              {(nextIdx !== undefined || toCoding) && <Button variant="danger" className="hidden sm:inline-flex" onClick={() => setConfirm(true)}>Submit exam</Button>}
             </div>
           </div>
         </section>
@@ -397,18 +436,24 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           {/* palette */}
           <div className="rounded-xl bg-white p-3.5 shadow-card ring-1 ring-ink-200/80">
             <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold text-ink-900">Question navigator</h3><span className="text-xs text-ink-500">{answeredCount}/{order.length} answered</span></div>
-            <div className="mt-3 grid grid-cols-6 gap-1.5 sm:grid-cols-10 lg:grid-cols-6">
-              {order.map((id, i) => {
-                const ans = done(id), mk = a.marked.includes(id), cur = i === idx;
-                return (
-                  <button key={id} onClick={() => go(i)} aria-label={`Question ${i + 1}${ans ? ', answered' : ''}${mk ? ', marked' : ''}`}
-                    className={cx('relative h-8 rounded-md text-[13px] font-semibold transition', ans ? 'bg-brand-600 text-white hover:bg-brand-700' : 'bg-ink-100 text-ink-600 hover:bg-ink-200', cur && 'ring-2 ring-navy-900 ring-offset-1')}>
-                    {i + 1}
-                    {mk && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-amber-400" />}
-                  </button>
-                );
-              })}
-            </div>
+            {(sectioned ? [['MCQs', mcqIdx, ''], ['Coding', codeIdx, 'C']] as const : [['', secList, ''] as const]).map(([title, list, prefix]) => (
+              <div key={title || 'all'}>
+                {title && <p className="mt-3 text-[11.5px] font-semibold uppercase tracking-wide text-ink-500">{title}</p>}
+                <div className={cx('grid grid-cols-6 gap-1.5 sm:grid-cols-10 lg:grid-cols-6', title ? 'mt-1.5' : 'mt-3')}>
+                  {list.map((i, n) => {
+                    const id = order[i];
+                    const ans = done(id), mk = a.marked.includes(id), cur = i === idx;
+                    return (
+                      <button key={id} onClick={() => go(i)} aria-label={`${prefix ? 'Coding question' : 'Question'} ${n + 1}${ans ? ', answered' : ''}${mk ? ', marked' : ''}`}
+                        className={cx('relative h-8 rounded-md text-[13px] font-semibold transition', ans ? 'bg-brand-600 text-white hover:bg-brand-700' : 'bg-ink-100 text-ink-600 hover:bg-ink-200', cur && 'ring-2 ring-navy-900 ring-offset-1')}>
+                        {prefix}{n + 1}
+                        {mk && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-amber-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
             <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-ink-500">
               <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-brand-600" />Answered</span>
               <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-ink-200" />Not answered</span>
@@ -680,6 +725,21 @@ function LearnerChat({ attemptId, examId, name, open, setOpen, unread, context }
       </form>
       <p className="px-3 pb-2 text-[11px] text-ink-400">Private to your proctor · logged with the exam</p>
     </div>
+  );
+}
+
+/** One section of the paper (MCQs or Coding): its progress, and a tick once every question in it is answered. */
+function SectionTab({ id, n, label, done, total, on, onClick }: { id: string; n: number; label: string; done: number; total: number; on: boolean; onClick: () => void }) {
+  const complete = total > 0 && done === total;
+  return (
+    <button id={id} role="tab" aria-selected={on} onClick={onClick}
+      className={cx('flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold ring-1 transition', on ? 'bg-white text-ink-900 shadow-sm ring-brand-500' : 'bg-transparent text-ink-600 ring-transparent hover:bg-white hover:ring-ink-200')}>
+      <span className={cx('grid h-4 w-4 place-items-center rounded-[4px] border-2', complete ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-ink-300 bg-white')} aria-hidden>
+        {complete && <svg width="10" height="10" viewBox="0 0 12 12"><path d="m2 6 3 3 5-6" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" /></svg>}
+      </span>
+      <span className="hidden text-ink-400 sm:inline">Section {n} ·</span>{label}
+      <span className={cx('rounded-full px-1.5 text-[11.5px] tabular-nums', on ? 'bg-brand-50 text-brand-700' : 'bg-ink-100 text-ink-500')}>{done}/{total}</span>
+    </button>
   );
 }
 

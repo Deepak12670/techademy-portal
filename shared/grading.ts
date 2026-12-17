@@ -37,6 +37,11 @@ export function isAnswered(type: string, sel: string[] | undefined) {
 /** Marks for a coding answer from the share of hidden tests passed (partial credit, 2 decimals). */
 export const codingMarks = (marks: number, passed: number, total: number) => (total ? Math.round((marks * passed * 100) / total) / 100 : 0);
 
+/** A paper's question order: the MCQs (every non-coding question) first, then the coding questions. Keeps the given order inside each section. */
+export function codingLast<T>(ids: T[], isCoding: (id: T) => boolean): T[] {
+  return [...ids.filter((id) => !isCoding(id)), ...ids.filter((id) => isCoding(id))];
+}
+
 export const TYPE_LABEL: Record<string, string> = {
   single: 'Single choice', multi: 'Multiple choice', truefalse: 'True / False', fill: 'Fill in the blank', numeric: 'Numeric', descriptive: 'Descriptive', coding: 'Coding',
 };

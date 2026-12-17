@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Ban, Camera, Check, CheckCircle2, Earth, Headphones, Loader2, Maximize, Mic, MonitorSmartphone, NotebookPen, ScanFace, ShieldCheck, Smartphone, TriangleAlert, Users, Wifi, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { actions, examOf, me, useStore, toast } from '../../lib/store';
+import { actions, paperSummary, examOf, me, useStore, toast } from '../../lib/store';
 import { browserSupport, isEmbedded, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { aiAvailable, enableLearnerAi } from '../../lib/aiProctor';
@@ -256,8 +256,9 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                   ))}
                 </div>
                 <ul className="mt-5 grid gap-2 text-[14px] text-ink-600 sm:grid-cols-2">
-                  <li>• {exam.questionIds.length} questions · {exam.durationMin} minutes · pass mark {exam.passMark}%</li>
+                  <li>• {paperSummary(exam.questionIds, s)} · {exam.durationMin} minutes · pass mark {exam.passMark}%</li>
                   <li>• Answers save automatically as you go</li>
+                  {paperSummary(exam.questionIds, s).includes('coding') && <li>• MCQs come first, then the coding questions. Switch between the two sections at any time</li>}
                   <li>• Stay in full screen; leaving is logged</li>
                   <li>• {exam.rules.tabSwitchLimit ? `After ${exam.rules.tabSwitchLimit} tab switches the exam submits automatically` : 'Tab switches are logged'}</li>
                   <li>• Use “Ask the proctor” for any problem</li>

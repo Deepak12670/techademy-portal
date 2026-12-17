@@ -1,14 +1,24 @@
-import type { Attempt, AuditEntry, ChatMessage, EventType, Exam, KeyExtra, Question, ProctorEvent, User } from '../lib/types';
+import type { AnswerMark, Attempt, AuditEntry, ChatMessage, EventType, Exam, KeyExtra, Question, ProctorEvent, User } from '../lib/types';
 import { QUESTIONS as CLOUD_QUESTIONS } from './questions';
 import { ANSWER_KEY as CLOUD_KEY } from './answerKey';
 import MIXED from './mixed.json';
+import CODING from './coding.json';
+import { codingLast, codingMarks } from '../../shared/grading';
 
 /** The mixed-format practice exam: every question format, including two coding questions. */
 type MixedQ = Question & { key?: string[]; tests?: { input: string; output: string }[]; model?: string };
 const MIXED_QS = MIXED.questions as unknown as MixedQ[];
-const QUESTIONS: Question[] = [...CLOUD_QUESTIONS, ...MIXED_QS.map(({ key: _k, tests: _t, model: _m, ...q }) => q as Question)];
+/** Coding questions added after the MCQs of every cloud exam (two per exam), with a reference solution for the simulated candidates. */
+type CodingQ = Question & { tests: { input: string; output: string }[]; solution: string };
+const CODING_QS = CODING.questions as unknown as CodingQ[];
+export const SOLUTIONS: Record<string, string> = Object.fromEntries(CODING_QS.map((q) => [q.id, q.solution]));
+const QUESTIONS: Question[] = [...CLOUD_QUESTIONS, ...MIXED_QS.map(({ key: _k, tests: _t, model: _m, ...q }) => q as Question), ...CODING_QS.map(({ tests: _t, solution: _s, ...q }) => q as Question)];
 const ANSWER_KEY: Record<string, string[]> = { ...CLOUD_KEY, ...Object.fromEntries(MIXED_QS.map((q) => [q.id, q.key ?? []])) };
-const KEY_EXTRA: Record<string, KeyExtra> = Object.fromEntries(MIXED_QS.filter((q) => q.tests || q.model).map((q) => [q.id, { tests: q.tests, model: q.model }]));
+const KEY_EXTRA: Record<string, KeyExtra> = {
+  ...Object.fromEntries(MIXED_QS.filter((q) => q.tests || q.model).map((q) => [q.id, { tests: q.tests, model: q.model }])),
+  ...Object.fromEntries(CODING_QS.map((q) => [q.id, { tests: q.tests }])),
+};
+const isCodingQ = (qid: string) => QUESTIONS.find((q) => q.id === qid)?.type === 'coding';
 import { EVENT_META } from '../lib/risk';
 
 /** Small deterministic PRNG so the demo looks the same on every load. */
@@ -138,6 +148,28 @@ export function buildSeed(now = Date.now()): SeedState {
       rules: { ...defaultRules, ...MIXED.exam.rules }, proctorIds: ['u-jordan', 'u-mira'], resultsReleased: false,
     },
   ];
+  // two coding questions after the MCQs in every cloud exam
+  const pairs = CODING.exams as Record<string, string[]>;
+  exams.forEach((e) => { if (pairs[e.id]) e.questionIds = [...e.questionIds, ...pairs[e.id]]; });
+  /** a candidate's paper: MCQs shuffled, then the coding questions */
+  const paper = (ids: string[]) => codingLast(shuffle(ids, r), isCodingQ);
+  /** score of a finished paper; coding answers get marks from the share of hidden tests passed */
+  const scorePaper = (order: string[], answers: Record<string, string[]>, marks: Record<string, AnswerMark>, at: number) => {
+    let got = 0, total = 0;
+    order.forEach((q) => {
+      const m = QUESTIONS.find((x) => x.id === q)!.marks;
+      total += m;
+      if (isCodingQ(q)) {
+        const code = answers[q]?.[1];
+        if (!code) return;
+        const n = KEY_EXTRA[q]?.tests?.length ?? 0;
+        const passed = code === SOLUTIONS[q] ? n : Math.floor(r() * n);
+        marks[q] = { awarded: codingMarks(m, passed, n), auto: { passed, total: n, engine: 'browser', at } };
+        got += marks[q].awarded!;
+      } else if (sameSet(answers[q], ANSWER_KEY[q])) got += m;
+    });
+    return Math.round((got / total) * 100);
+  };
 
   const attempts: Record<string, Attempt> = {};
   const events: ProctorEvent[] = [];
@@ -157,6 +189,7 @@ export function buildSeed(now = Date.now()): SeedState {
   };
 
   const answerFor = (qid: string, skill: number) => {
+    if (isCodingQ(qid)) return ['python', r() < skill ? SOLUTIONS[qid] ?? 'print(0)' : 'n = int(input())\nprint(n)'];
     const key = ANSWER_KEY[qid];
     if (r() < skill) return key.slice();
     const q = QUESTIONS.find((x) => x.id === qid)!;
@@ -171,7 +204,7 @@ export function buildSeed(now = Date.now()): SeedState {
     const aid = `AT-${live.id}-${u.candidateId}`;
     profiles[aid] = prof;
     const startedAt = liveExamStartedAt + Math.floor(r() * 4 * 60_000);
-    const order = shuffle(live.questionIds, r);
+    const order = paper(live.questionIds);
     const status = i === 12 || i === 30 || i === 41 ? 'submitted' : i === 22 ? 'disconnected' : 'in_progress';
     const answered = status === 'submitted' ? order.length : Math.floor(4 + r() * 12);
     const skill = 0.45 + r() * 0.5;
@@ -188,11 +221,7 @@ export function buildSeed(now = Date.now()): SeedState {
       lastActivity: status === 'submitted' ? 'Exam submitted' : status === 'disconnected' ? 'Connection lost' : `Answering question ${answered + 1}`,
       lastActivityAt: now - Math.floor(r() * 50_000), hue, live: false, notes: [],
     };
-    if (status === 'submitted') {
-      let got = 0, total = 0;
-      order.forEach((q) => { const m = QUESTIONS.find((x) => x.id === q)!.marks; total += m; if (sameSet(answers[q], ANSWER_KEY[q])) got += m; });
-      a.score = Math.round((got / total) * 100);
-    }
+    if (status === 'submitted') { a.marks = {}; a.score = scorePaper(order, answers, a.marks, a.submittedAt!); }
     attempts[aid] = a;
     const n = prof === 'suspect' ? 5 + Math.floor(r() * 5) : prof === 'nervous' ? 2 + Math.floor(r() * 3) : Math.floor(r() * 2);
     for (let k = 0; k < n; k++) {
@@ -218,16 +247,16 @@ export function buildSeed(now = Date.now()): SeedState {
     const aid = `AT-${past.id}-${u.candidateId}`;
     const prof = i === 5 || i === 19 ? 'suspect' : r() < 0.2 ? 'nervous' : 'clean';
     const startedAt = pastDay + Math.floor(r() * 10 * 60_000);
-    const order = shuffle(past.questionIds, r);
+    const order = paper(past.questionIds);
     const skill = 0.4 + r() * 0.55;
     const answers: Record<string, string[]> = {};
     order.forEach((q) => (answers[q] = answerFor(q, q === 'Q105' ? 0.97 : q === 'Q112' ? 0.2 : skill)));
-    let got = 0, total = 0;
-    order.forEach((q) => { const m = QUESTIONS.find((x) => x.id === q)!.marks; total += m; if (sameSet(answers[q], ANSWER_KEY[q])) got += m; });
+    const marks: Record<string, AnswerMark> = {};
+    const score = scorePaper(order, answers, marks, startedAt + 40 * 60_000);
     const hue = u.avatarHue ?? 200;
     const a: Attempt = {
       id: aid, examId: past.id, userId: u.id, attemptNo: 1, status: 'submitted', startedAt, submittedAt: startedAt + (25 + Math.floor(r() * 19)) * 60_000,
-      extraSec: 0, pausedMs: 0, questionOrder: order, currentIndex: order.length - 1, answers, marked: [], score: Math.round((got / total) * 100), flagged: prof === 'suspect',
+      extraSec: 0, pausedMs: 0, questionOrder: order, currentIndex: order.length - 1, answers, marks, marked: [], score, flagged: prof === 'suspect',
       identity: { status: 'verified', simulated: true }, camera: 'on', mic: 'on', face: 'ok', lastActivity: 'Exam submitted', lastActivityAt: startedAt + 40 * 60_000,
       hue, live: false, notes: [],
     };
