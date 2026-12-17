@@ -231,7 +231,7 @@ function Exams({ creating, setCreating }: { creating: boolean; setCreating: (b: 
                   <td className="whitespace-nowrap px-3 py-3 text-ink-700">{e.batch}</td>
                   <td className="px-3 py-3 text-ink-700">{fmtDate(e.date)}<div className="text-xs text-ink-500">{e.windowStart}–{e.windowEnd} · {e.durationMin} min</div></td>
                   <td className="px-3 py-3 text-ink-700">{e.questionIds.length}{e.shuffle && <Shuffle size={12} className="ml-1 inline text-ink-400" />}</td>
-                  <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{e.rules.webcam && <Pill>Webcam</Pill>}{e.rules.microphone && <Pill>Mic</Pill>}{e.rules.fullscreen && <Pill>Fullscreen</Pill>}{e.rules.tabSwitchLimit > 0 && <Pill>{e.rules.tabSwitchLimit} tabs</Pill>}</div></td>
+                  <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{e.rules.webcam && <Pill>Webcam</Pill>}{e.rules.screenShare !== false && <Pill>Screen</Pill>}{e.rules.microphone && <Pill>Mic</Pill>}{e.rules.fullscreen && <Pill>Fullscreen</Pill>}{e.rules.tabSwitchLimit > 0 && <Pill>{e.rules.tabSwitchLimit} tabs</Pill>}</div></td>
                   <td className="px-3 py-3 text-ink-700">{e.proctorIds.length ? e.proctorIds.map((id) => s.users.find((u) => u.id === id)?.name.split(' ')[0]).join(', ') : <span className="text-amber-600">Unassigned</span>}</td>
                   <td className="px-3 py-3"><Pill tone={STATUS_TONE[e.status]} className="capitalize">{e.status === 'live' && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-600" />}{e.status}</Pill></td>
                   <td className="px-3 py-3">
@@ -305,9 +305,9 @@ function ExamEditor({ initial, isNew, onClose }: { initial: Exam; isNew: boolean
 
           <h4 className="pt-2 text-[13px] font-semibold text-ink-900">Proctoring rules</h4>
           <div className="grid grid-cols-3 gap-2">
-            {([['webcam', 'Webcam'], ['microphone', 'Microphone'], ['fullscreen', 'Full screen']] as const).map(([k, l]) => (
-              <label key={k} className={cx('flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-[13px] ring-1', e.rules[k] ? 'bg-brand-50 ring-brand-300 text-brand-800' : 'ring-ink-200 text-ink-600')}>
-                <input type="checkbox" checked={e.rules[k]} onChange={(x) => rule({ [k]: x.target.checked })} className="h-4 w-4 rounded" />{l}
+            {([['webcam', 'Webcam'], ['screenShare', 'Screen sharing (live)'], ['microphone', 'Microphone'], ['fullscreen', 'Full screen']] as const).map(([k, l]) => (
+              <label key={k} className={cx('flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-[13px] ring-1', e.rules[k] !== false ? 'bg-brand-50 ring-brand-300 text-brand-800' : 'ring-ink-200 text-ink-600')}>
+                <input type="checkbox" checked={e.rules[k] !== false} onChange={(x) => rule({ [k]: x.target.checked })} className="h-4 w-4 rounded" />{l}
               </label>
             ))}
           </div>
@@ -512,7 +512,7 @@ function Settings() {
           {types.map((t) => (
             <div key={t} className="grid grid-cols-[minmax(0,1fr)_minmax(0,180px)_90px] items-center gap-4 px-4 py-2.5">
               <div><p className="text-[13.5px] font-medium text-ink-800">{EVENT_META[t].label}</p><p className="text-[11.5px] capitalize text-ink-500">{EVENT_META[t].severity} severity</p></div>
-              <div className="flex items-center gap-2"><input type="range" min={0} max={40} value={w.perEvent[t]} onChange={(e) => setW({ ...w, perEvent: { ...w.perEvent, [t]: +e.target.value } })} className="w-full accent-brand-600" aria-label={`${EVENT_META[t].label} weight`} /><span className="w-7 text-right font-mono text-[13px] text-ink-900">{w.perEvent[t]}</span></div>
+              <div className="flex items-center gap-2"><input type="range" min={0} max={40} value={w.perEvent[t] ?? DEFAULT_WEIGHTS.perEvent[t]} onChange={(e) => setW({ ...w, perEvent: { ...w.perEvent, [t]: +e.target.value } })} className="w-full accent-brand-600" aria-label={`${EVENT_META[t].label} weight`} /><span className="w-7 text-right font-mono text-[13px] text-ink-900">{w.perEvent[t] ?? DEFAULT_WEIGHTS.perEvent[t]}</span></div>
               {t in DEFAULT_WEIGHTS.perSecond ? (
                 <label className="flex items-center gap-1 text-[12px] text-ink-500"><input type="number" step={0.05} min={0} value={w.perSecond[t] ?? 0} onChange={(e) => setW({ ...w, perSecond: { ...w.perSecond, [t]: +e.target.value } })} className={inputCls + ' w-16 px-2 py-1 text-[13px]'} />/s</label>
               ) : <span />}

@@ -502,3 +502,29 @@ export const remote = {
   },
   refreshPeople: () => refresh('people'),
 };
+
+/* ----------------------- live video: connection messages ----------------------- */
+export interface LiveSignalRow { id: number; attempt_id: string; session: string; kind: 'request' | 'offer' | 'answer' | 'close'; body: string | null }
+export async function liveSend(attemptId: string, session: string, kind: LiveSignalRow['kind'], body?: string): Promise<string | null> {
+  const { error } = await db().rpc('live_signal', { p_attempt: attemptId, p_session: session, p_kind: kind, p_body: body ?? null });
+  return error ? error.message : null;
+}
+/** New connection messages for one attempt: Realtime when it is on, with a short poll as a safety net. */
+export function liveListen(attemptId: string, cb: (r: LiveSignalRow) => void): () => void {
+  let last = -1, stopped = false, timer: number | undefined, rt = false;
+  const seen = new Set<number>();
+  const take = (r: LiveSignalRow) => { if (seen.has(r.id)) return; seen.add(r.id); if (r.id > last) last = r.id; cb(r); };
+  const fetchNew = async () => {
+    const q = db().from('live_signals').select('id,attempt_id,session,kind,body').eq('attempt_id', attemptId).order('id').limit(50);
+    const { data } = await (last >= 0 ? q.gt('id', last) : q.gte('created_at', new Date(Date.now() + skew - 20_000).toISOString()));
+    if (stopped || !data) return;
+    if (last < 0) last = 0;
+    (data as LiveSignalRow[]).forEach(take);
+  };
+  const tick = async () => { try { await fetchNew(); } catch { /* next tick */ } if (!stopped) timer = window.setTimeout(tick, rt ? 8000 : 1500); };
+  const ch = db().channel(`live-${attemptId}-${Math.random().toString(36).slice(2, 8)}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_signals', filter: `attempt_id=eq.${attemptId}` }, (p) => take(p.new as LiveSignalRow))
+    .subscribe((s) => { rt = s === 'SUBSCRIBED'; });
+  void tick();
+  return () => { stopped = true; window.clearTimeout(timer); void db().removeChannel(ch); };
+}

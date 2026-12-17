@@ -30,7 +30,7 @@ npm run typecheck      # app + server functions
 ### 1. Supabase (database, sign-in, storage)
 
 1. Create a project at supabase.com. From **Project Settings → API** copy the **Project URL**, the **anon public** key and the **service_role** key.
-2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the three files in `supabase/migrations/` into **SQL Editor** and run them, oldest first: `20261216000000_techademy.sql`, then `20261217000000_formats_coding_resume.sql` (question formats, coding, marking, resume), then `20261218000000_coding_after_mcqs.sql` (MCQs first, coding questions after them). They create the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
+2. Create the schema: either `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the four files in `supabase/migrations/` into **SQL Editor** and run them, oldest first: `20261216000000_techademy.sql`, then `20261217000000_formats_coding_resume.sql` (question formats, coding, marking, resume), then `20261218000000_coding_after_mcqs.sql` (MCQs first, coding questions after them), then `20261219000000_live_video.sql` (live video). They create the tables, row level security, the database functions, the two private Storage buckets (`snapshots`, `learner-photos`) and turns on Realtime for the live tables.
 3. **Authentication → Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (accounts are made by the admin only). Leave "Confirm email" as it is: admin-made accounts are created already confirmed, so no email is ever sent.
 4. **Authentication → Rate Limits**: raise *sign-ups and sign-ins* (default 30 per 5 minutes **per IP address**). A classroom behind one internet connection counts as one IP, so set it above the size of your largest batch, e.g. 300.
 5. Optional: **Authentication → Policies** (passwords): minimum length 8.
@@ -140,6 +140,7 @@ Exactly the fields of the learner list, so the real list loads without code chan
 | Face present / multiple faces / looking away | MediaPipe Face Detector running locally. Head direction is *estimated* from face keypoints, not gaze tracking |
 | Talking / sustained noise | Web Audio energy in the 300–3400 Hz voice band, with a per-exam threshold. Nothing is recorded |
 | Tab switch, full-screen exit, copy/paste, right-click, offline | Page Visibility, blur, Fullscreen, clipboard and online/offline events |
+| Live video | The learner's camera, microphone and whole screen go **directly** from their browser to the proctor's browser (WebRTC, encrypted), see *Live video* below |
 | Snapshots | 320×240 JPEG (~10–25 KB) at each event and every *snapshot interval* set on the exam, plus a near-live tile every 20 s, stored in a private Supabase Storage bucket and deleted after 30 days |
 
 The hosted portal serves the face model itself (`/mediapipe`, copied from `node_modules` at build time), so it does not depend on outside CDNs. If the model can't load (old browser, no WebAssembly), the check-in shows a warning rather than blocking. Snapshots still reach the proctor. Inside an embedded preview that blocks the camera, the learner can continue with a clearly labelled **simulated camera** and a demo panel that fires detector events by hand.
@@ -147,6 +148,17 @@ The hosted portal serves the face model itself (`/mediapipe`, copied from `node_
 **Exam lockdown.** The camera must be on to start. If it stops or is blocked during the exam, the exam locks behind a "Turn camera on" screen, the proctor is notified, and the timer keeps running. Leaving full screen also locks the exam until the learner returns. The keyboard is off during the exam: answers are chosen with the mouse, and Enter moves to the next question. Typing works only in the "Ask the proctor" box. In full screen on Chrome or Edge, Esc is captured so a single press does not leave full screen. Clipboard, print, save, view-source and developer-tool shortcuts are blocked and logged everywhere, and leaving the page asks for confirmation. The face cam stays on screen throughout: pinned in the sidebar on desktop, floating on smaller screens. Every proctoring event and every learner message raises a proctor notification with a sound. The simulated camera is offered only inside an embedded preview, where browsers refuse camera access.
 
 Detector events are signals, not proof. The risk score (0–100, configurable weights and thresholds in **Admin → Risk settings**) only orders the review queue. A proctor makes every decision.
+
+## Live video
+
+Proctors watch every learner live:
+
+- **Live grid** (*Live proctoring*): each tile plays the learner's camera live (a small, low-bandwidth picture) while the tile is on screen, with a *Live video* label. The **Live video** tick box above the grid turns this off (the tiles then show the 20-second snapshots).
+- **One learner** (*Open*): the learner's **whole screen** live, with their camera in the corner (click it to swap), **Listen** for the microphone (muted until pressed), and full screen. It shows *Screen not shared* the moment the learner stops sharing.
+- **Screen sharing.** At check-in the learner must press **Share screen** and choose *Entire screen* (a window or a tab is refused) before *Start exam* works. If they stop sharing during the exam, the exam locks behind a "Share your entire screen" screen, a *Screen sharing stopped* event is logged and the proctor is alerted; the timer keeps running. The share stops by itself when the exam is submitted. Turn it off for an exam with the **Screen sharing (live)** switch in the exam's rules. Screen sharing needs Chrome, Edge or Firefox on a laptop or desktop.
+- **Privacy.** Nothing is recorded: the video goes straight to the proctor and is not stored anywhere. The consent notice says so (version `2026-12-v2`). Only proctors of that exam and admins can connect: the connection messages (`live_signals`) are protected by row level security and written only through `live_signal()`, which checks the role.
+- **Networks.** Most connections work directly (Google's public STUN server finds the route). Strict company or school networks can block direct connections; the proctor then sees *Live video not reachable · retrying · showing snapshots*. To make every network work, add a TURN server (for example Cloudflare Calls TURN, Twilio or your own coturn) in Vercel: `VITE_TURN_URLS` (comma-separated, e.g. `turns:turn.example.com:443`), `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`.
+- **Bandwidth.** Each learner sends about 0.1 Mbit/s per grid viewer and about 2 Mbit/s to a proctor who opens them. A proctor watching a grid of 50 tiles receives about 5–6 Mbit/s.
 
 ## Monitoring, consent and safeguards
 
@@ -160,9 +172,9 @@ Detector events are signals, not proof. The risk score (0–100, configurable we
 
 ## Database (`supabase/migrations/`)
 
-- **Tables:** `learners`, `staff`, `questions`, `answer_key` (staff only), `exams`, `exam_proctors`, `attempts`, `answers`, `consents`, `events`, `snapshots`, `notes`, `decisions` (append-only), `messages`, `settings`, `audit`.
+- **Tables:** `learners`, `staff`, `questions`, `answer_key` (staff only), `exams`, `exam_proctors`, `attempts`, `answers`, `consents`, `events`, `snapshots`, `notes`, `decisions` (append-only), `messages`, `settings`, `audit`, `live_signals` (live-video connection messages, deleted after 10 minutes).
 - **Row level security on every table.** Learners see only themselves, their own attempts, the exams of their batch and the questions of a paper they have started; they cannot read the answer key or their score before results are released. Proctors see the exams they are assigned to; admins see everything. The anon role sees nothing.
-- **Functions (SECURITY DEFINER, database clock):** `record_consent`, `start_attempt`, `save_answer` (rejected after time is up), `submit_attempt` / server-side grading, `log_event` (tab-switch auto-submit), `update_attempt_state` (heartbeat, position, devices), `register_snapshot`, `auto_reply`, `mark_read`, `review_events`, `proctor_action` (pause, extra time, flag, identity, end exam), `record_decision`, `close_expired_attempts`, `my_results`, `staff_scores`, `password_changed`; and (part 2) `mark_answer`, `set_code_result` (service only), `request_resume`, `allow_resume`, `resume_attempt`, `add_questions_to_exam`.
+- **Functions (SECURITY DEFINER, database clock):** `record_consent`, `start_attempt`, `save_answer` (rejected after time is up), `submit_attempt` / server-side grading, `log_event` (tab-switch auto-submit), `update_attempt_state` (heartbeat, position, devices), `register_snapshot`, `auto_reply`, `mark_read`, `review_events`, `proctor_action` (pause, extra time, flag, identity, end exam), `record_decision`, `close_expired_attempts`, `my_results`, `staff_scores`, `password_changed`; and (part 2) `mark_answer`, `set_code_result` (service only), `request_resume`, `allow_resume`, `resume_attempt`, `add_questions_to_exam`; and (part 4) `live_signal`.
 - **Storage:** `snapshots/<attempt>/…` (the learner may only write into their own running attempt; proctors of that exam may read) and `learner-photos/<user>.jpg` (admin writes; staff and the learner read).
 
 ## Known limits

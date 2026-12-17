@@ -8,6 +8,7 @@ export const EVENT_META: Record<EventType, { label: string; severity: Severity; 
   fullscreen_exit: { label: 'Fullscreen exited', severity: 'medium', serious: false },
   mic_off: { label: 'Microphone disconnected', severity: 'high', serious: true },
   camera_off: { label: 'Camera disconnected', severity: 'critical', serious: true },
+  screen_share_off: { label: 'Screen sharing stopped', severity: 'high', serious: true },
   voice: { label: 'Voice detected', severity: 'high', serious: true },
   inactivity: { label: 'Suspicious inactivity', severity: 'low', serious: false },
   network_lost: { label: 'Network connection lost', severity: 'medium', serious: false },
@@ -18,7 +19,7 @@ export const EVENT_META: Record<EventType, { label: string; severity: Severity; 
 export const DEFAULT_WEIGHTS: RiskWeights = {
   perEvent: {
     multiple_faces: 22, no_face: 8, looking_away: 4, tab_switch: 7, fullscreen_exit: 5,
-    mic_off: 10, camera_off: 18, voice: 9, inactivity: 2, network_lost: 3, copy_paste: 4, identity_mismatch: 25,
+    mic_off: 10, camera_off: 18, screen_share_off: 12, voice: 9, inactivity: 2, network_lost: 3, copy_paste: 4, identity_mismatch: 25,
   },
   perSecond: { no_face: 0.25, looking_away: 0.12, voice: 0.2, camera_off: 0.3 },
   thresholds: { medium: 31, high: 61, critical: 81 },
@@ -33,7 +34,7 @@ export const DEFAULT_WEIGHTS: RiskWeights = {
 export function riskScore(events: ProctorEvent[], w: RiskWeights = DEFAULT_WEIGHTS): number {
   let raw = 0;
   for (const e of events) {
-    raw += w.perEvent[e.type] ?? 0;
+    raw += w.perEvent[e.type] ?? DEFAULT_WEIGHTS.perEvent[e.type] ?? 0;
     raw += (w.perSecond[e.type] ?? 0) * e.durationSec;
   }
   return Math.round(100 * (1 - Math.exp(-raw / 55)));

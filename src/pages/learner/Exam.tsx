@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle, BellRing, Bookmark, BookmarkCheck, Camera, CameraOff, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, FlaskConical,
-  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff,
+  Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, MonitorUp, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { actions, examOf, getState, remainingSec, tabCountOf, useStore, userOf, toast } from '../../lib/store';
@@ -11,6 +11,7 @@ import { answerLearnerMessage } from '../../lib/aiProctor';
 import { AUTO_REPLY_MS } from '../../lib/replies';
 import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
+import { screenShare, useLiveBroadcast, useScreenShare } from '../../lib/liveVideo';
 import { EVENT_META } from '../../lib/risk';
 import type { EventType, Question } from '../../lib/types';
 import { Button, Modal, Pill, cx, fmtShort, hms } from '../../components/ui';
@@ -26,6 +27,7 @@ const POLITE: Partial<Record<EventType, string>> = {
   copy_paste: 'Copy, paste and right-click are disabled during the exam.',
   voice: 'Talking was detected. Please work silently.',
   camera_off: 'Your camera stopped. Please re-enable it.',
+  screen_share_off: 'You stopped sharing your screen. Please share your entire screen again.',
   network_lost: 'Connection lost. Your answers are kept and will sync when you reconnect.',
 };
 
@@ -78,6 +80,14 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const activeRef = useRef(active);
   activeRef.current = active;
 
+  // live view: the proctor watches the camera, microphone and the shared screen while the exam is open
+  const shared = useScreenShare();
+  const needScreen = exam.rules.screenShare !== false;
+  const demoEmbed = BACKEND_MODE === 'demo' && embedded; // the demo preview cannot share the screen
+  useLiveBroadcast(attemptId, media.stream, shared, a.status === 'in_progress');
+  const [screenErr, setScreenErr] = useState<string | null>(null);
+  const shareAgain = async () => { setScreenErr(await screenShare.start()); };
+
   const lastWarn = useRef<Record<string, number>>({});
   const nextRef = useRef<() => void>(() => {});
   const log = useCallback((type: EventType, dur = 0, simulated = false) => {
@@ -100,6 +110,13 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       chime();
     }
   }, [attemptId]);
+
+  // Stopping the screen share is logged, and the exam locks until it is shared again
+  const hadScreen = useRef(!!shared);
+  useEffect(() => {
+    if (shared) { hadScreen.current = true; return; }
+    if (hadScreen.current && needScreen) { hadScreen.current = false; log('screen_share_off'); }
+  }, [shared, needScreen, log]);
 
   // Face episodes → events (sustained thresholds avoid flicker false positives)
   const episode = useRef<{ kind: 'none' | 'multi' | 'away' | null; since: number; logged: boolean }>({ kind: null, since: 0, logged: false });
@@ -218,6 +235,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   useEffect(() => {
     if (a.status === 'submitted' || a.status === 'terminated') {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      hadScreen.current = false; screenShare.stop(); // the exam is over: stop sharing the screen
       actions.navigate({ name: 'learner-done', attemptId });
     }
   }, [a.status, attemptId]);
@@ -288,7 +306,8 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   const camLocked = exam.rules.webcam && !simCam && media.cam !== 'on';
   // full screen is enforced wherever the browser allows it (also inside the embedded preview)
   const fsAllowed = !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
-  const fsLocked = exam.rules.fullscreen && !fs && fsAllowed && !camLocked;
+  const screenLocked = needScreen && !shared && !demoEmbed && !camLocked;
+  const fsLocked = exam.rules.fullscreen && !fs && fsAllowed && !camLocked && !screenLocked;
   const timerTone = liveRemaining <= 300 ? 'bg-red-600 text-white' : liveRemaining <= 600 ? 'bg-amber-400 text-navy-950' : 'bg-white/10 text-white';
   const camState = simCam ? 'sim' : media.cam;
   const scene = simCam ? simFace : 'normal';
@@ -307,6 +326,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <StatusChip ok={camState === 'on' || camState === 'sim'} icon={camState === 'on' || camState === 'sim' ? <Camera size={14} /> : <CameraOff size={14} />} label={camState === 'sim' ? 'Camera (sim)' : camState === 'on' ? 'Camera' : 'Camera off'} />
             {exam.rules.microphone && <StatusChip ok={media.mic === 'on' || simCam} icon={media.mic === 'on' || simCam ? <Mic size={14} /> : <MicOff size={14} />} label="Mic" />}
+            {needScreen && !demoEmbed && <StatusChip ok={!!shared} icon={<MonitorUp size={14} />} label={shared ? 'Screen shared' : 'Screen not shared'} />}
             <StatusChip ok={online} icon={online ? <Wifi size={14} /> : <WifiOff size={14} />} label={online ? 'Online' : 'Offline'} />
             {tabLimit > 0 && <span data-testid="tab-count" title="Leaving the exam window counts as a tab switch. At the limit the exam submits automatically." className={cx('hidden h-8 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium md:flex', tabCount === 0 ? 'bg-white/10 text-slate-300' : tabCount >= tabLimit - 1 ? 'bg-red-500/25 text-red-200' : 'bg-amber-400/20 text-amber-200')}>Tab switches {tabCount}/{tabLimit}</span>}
             <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
@@ -419,7 +439,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
           <div className="fixed bottom-4 right-4 z-40 w-56 overflow-hidden rounded-xl bg-white shadow-lift ring-2 ring-navy-900/80 sm:w-64 lg:sticky lg:bottom-auto lg:right-auto lg:top-0 lg:z-20 lg:w-auto lg:shadow-card lg:ring-1 lg:ring-ink-200/80">
             <div className="relative aspect-video bg-navy-950">
               {media.stream ? <video ref={videoRef} muted playsInline className="h-full w-full scale-x-[-1] object-cover" /> : simCam ? <SimFeed snap={{ scene, hue: a.hue }} className="h-full w-full" /> : <div className="grid h-full place-items-center text-slate-500"><CameraOff /></div>}
-              <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white backdrop-blur"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />REC · monitored</div>
+              <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-[11px] font-medium text-white backdrop-blur"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />LIVE · your proctor can watch</div>
               {simCam && <span className="absolute right-2 top-2"><Pill tone="violet">Simulated</Pill></span>}
             </div>
             <ul className="hidden space-y-1.5 px-3.5 py-2.5 text-[13px] lg:block">
@@ -490,6 +510,19 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       </Modal>
 
       {/* exam gates: the exam cannot be used without the camera or outside full screen. The timer keeps running. */}
+      {active && online && screenLocked && (
+        <div className="fixed inset-0 z-[45] grid place-items-center bg-navy-950/85 p-4 backdrop-blur-md" data-testid="screen-gate">
+          <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-600"><MonitorUp size={28} /></div>
+            <p className="mt-3 text-lg font-semibold text-ink-900">Share your entire screen</p>
+            <p className="mt-1 text-sm text-ink-500">Your proctor watches your screen live during this exam. The exam is locked until your screen is shared again. Stopping the share has been logged, and your timer is still running.</p>
+            <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-left text-[12.5px] text-ink-600">In the window that opens, choose <b>Entire screen</b>, select your screen and press <b>Share</b>.</p>
+            {screenErr && <p className="mt-2 text-[13px] font-medium text-red-600">{screenErr}</p>}
+            <Button id="share-screen-again" size="lg" className="mt-5 w-full" onClick={() => void shareAgain()}><MonitorUp size={16} />Share screen</Button>
+            <p className="mt-3 font-mono text-[13px] text-ink-500">Time remaining {hms(liveRemaining)}</p>
+          </motion.div>
+        </div>
+      )}
       {active && online && (camLocked || fsLocked) && (
         <div className="fixed inset-0 z-[45] grid place-items-center bg-navy-950/85 p-4 backdrop-blur-md">
           <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl">

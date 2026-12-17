@@ -6,7 +6,8 @@ import { EVENT_META } from '../../lib/risk';
 import { ProctorShell } from '../../components/Shell';
 import { AllowResumeButton, ResetAttemptButton } from '../../components/AllowResume';
 import { Button, Card, CardHeader, Empty, Field, Modal, Pill, RiskBadge, SeverityBadge, SimTag, ago, cx, fmtTime, hms, inputCls } from '../../components/ui';
-import { CandidateFeed, MessageModal, QuickReplies } from '../../components/proctor';
+import { MessageModal, QuickReplies } from '../../components/proctor';
+import { LiveWatch } from '../../components/LiveVideo';
 import { SimFeed } from '../../components/SimFeed';
 
 /** The attempt can disappear (reset by an admin); go back to the list instead of failing. */
@@ -65,12 +66,7 @@ function MonitorPage({ attemptId }: { attemptId: string }) {
         <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <div className="space-y-5">
             <Card className="overflow-hidden">
-              <div className="relative aspect-video bg-navy-950">
-                <CandidateFeed a={a} className="h-full w-full" />
-                <div className="absolute left-3 top-3 flex gap-1.5">
-                  <span className="flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11.5px] font-medium text-white backdrop-blur"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />{done ? 'Ended' : `Snapshot · ${a.liveSnapAt ? ago(a.liveSnapAt, s.now) : 'refreshes every 20 s'}`}</span>
-                </div>
-              </div>
+              <LiveWatch a={a} fallbackLabel={done ? 'Ended' : `Snapshot · ${a.liveSnapAt ? ago(a.liveSnapAt, s.now) : 'refreshes every 20 s'}`} />
               <div className="grid grid-cols-2 divide-x divide-y divide-ink-100 border-t border-ink-100 sm:grid-cols-4 sm:divide-y-0">
                 {status.map((x) => (
                   <div key={x.label} className="flex items-center gap-2.5 px-4 py-3">

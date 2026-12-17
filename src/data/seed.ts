@@ -75,7 +75,7 @@ export interface SeedState {
 
 const scenes: Record<EventType, 'two' | 'empty' | 'away' | 'dark' | 'screen' | 'talking' | 'normal'> = {
   multiple_faces: 'two', no_face: 'empty', looking_away: 'away', tab_switch: 'screen', fullscreen_exit: 'screen',
-  mic_off: 'normal', camera_off: 'dark', voice: 'talking', inactivity: 'normal', network_lost: 'dark', copy_paste: 'screen',
+  mic_off: 'normal', camera_off: 'dark', screen_share_off: 'screen', voice: 'talking', inactivity: 'normal', network_lost: 'dark', copy_paste: 'screen',
   identity_mismatch: 'normal',
 };
 

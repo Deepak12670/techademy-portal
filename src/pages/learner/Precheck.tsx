@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { actions, paperSummary, examOf, me, useStore, toast } from '../../lib/store';
 import { browserSupport, isEmbedded, snapshot, useFaceDetector, useMediaStream } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
+import { screenShare, useScreenShare } from '../../lib/liveVideo';
 import { aiAvailable, enableLearnerAi } from '../../lib/aiProctor';
 import { LearnerShell } from '../../components/Shell';
 import { Button, Card, Pill, cx } from '../../components/ui';
@@ -12,15 +13,16 @@ import { SimFeed } from '../../components/SimFeed';
 const STEPS = ['Consent', 'System check', 'Identity', 'Rules'];
 
 /** The notice the learner agrees to. Stored word for word with each attempt's consent record. */
-export const CONSENT_VERSION = '2026-12-v1';
+export const CONSENT_VERSION = '2026-12-v2';
 const NOTICE: [string, string][] = [
   ['What is monitored', 'Your webcam is analysed in your browser to check that one face is visible. Tab switches, full-screen exits, copy/paste and connection drops are logged with a timestamp.'],
-  ['What leaves your device', 'Only small, compressed snapshots (at intervals and when an event occurs) and event records. No continuous video or audio is recorded or uploaded.'],
-  ['Microphone', 'If enabled for this exam, only the sound level is measured to detect sustained talking. Nothing is recorded or transcribed.'],
+  ['Live view by your proctor', 'During the exam your proctor can watch your camera, hear your microphone and see your shared screen live. The live video goes directly to the proctor and is not recorded or stored.'],
+  ['What is stored', 'Only small, compressed snapshots (at intervals and when an event occurs) and event records. No video or audio is recorded.'],
+  ['Microphone', 'If enabled for this exam, the sound level is measured to detect sustained talking. Nothing is recorded or transcribed.'],
   ['Who sees it and for how long', 'Snapshots are visible only to proctors and administrators and are deleted automatically after 30 days.'],
 ];
 const AGREE = {
-  monitor: 'I agree to webcam, screen-activity and (if enabled) microphone-level monitoring during this exam.',
+  monitor: 'I agree to live webcam, screen and (if enabled) microphone monitoring by my proctor during this exam.',
   privacy: 'I have read the privacy notice and understand how snapshots are stored and deleted.',
 };
 
@@ -101,6 +103,14 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
     actions.setIdentity(attemptId, 'pending', photo && photo !== 'sim' ? photo : undefined, photo === 'sim');
     setStep(3);
   };
+
+  // the whole screen is shared before the exam starts, and stays shared until it ends
+  const needScreen = exam.rules.screenShare !== false;
+  const shared = useScreenShare();
+  const [screenErr, setScreenErr] = useState<string | null>(null);
+  const [skipScreen, setSkipScreen] = useState(false);
+  const shareScreen = async () => { setScreenErr(null); setScreenErr(await screenShare.start()); };
+  const screenReady = !needScreen || !!shared || skipScreen;
 
   const start = async () => {
     setStarting(true);
@@ -265,6 +275,18 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                   <li>• The keyboard is off: use the mouse to answer, Enter for next question</li>
                   <li>• If you lose connection, sign back in to resume</li>
                 </ul>
+                {needScreen && (
+                  <div className={cx('mt-5 flex flex-wrap items-center gap-3 rounded-xl p-4 ring-1', shared ? 'bg-emerald-50 ring-emerald-200' : 'bg-amber-50 ring-amber-200')} data-testid="screen-share-step">
+                    <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-full', shared ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white')}>{shared ? <Check size={18} /> : <MonitorSmartphone size={18} />}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-ink-900">{shared ? 'Your screen is shared' : 'Share your entire screen'}</p>
+                      <p className="text-[13px] text-ink-600">{shared ? 'Your proctor can see your screen live during the exam. Keep it shared until you submit.' : 'Your proctor watches your screen live. In the window that opens, choose “Entire screen”, then Share.'}</p>
+                      {screenErr && <p className="mt-1 text-[13px] font-medium text-red-600" id="screen-error">{screenErr}</p>}
+                    </div>
+                    {!shared && <Button id="share-screen" onClick={() => void shareScreen()}><MonitorSmartphone size={16} />Share screen</Button>}
+                    {!shared && screenErr && canSimulate && <Button variant="secondary" onClick={() => setSkipScreen(true)}>Continue without (demo)</Button>}
+                  </div>
+                )}
                 <div className="mt-6 flex justify-between">
                   <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
                   {aiOffer && aiWanted && aiState !== 'off' && (
@@ -272,7 +294,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                       {aiState === 'on' ? 'AI proctor assistant is on for chat questions.' : aiState === 'asking' ? 'Waiting for you to allow Claude…' : 'AI proctor assistant unavailable: standard answers will be used.'}
                     </p>
                   )}
-                  <Button size="lg" onClick={() => void start()} disabled={starting}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
+                  <Button size="lg" onClick={() => void start()} disabled={starting || !screenReady}>{starting ? <Loader2 size={16} className="animate-spin" /> : <Maximize size={16} />}Start exam in full screen</Button>
                 </div>
               </Card>
             )}

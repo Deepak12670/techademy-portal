@@ -64,6 +64,8 @@ export type ExamStatus = 'draft' | 'scheduled' | 'live' | 'closed';
 
 export interface ProctorRules {
   webcam: boolean;
+  /** the learner shares their whole screen, watched live by the proctor (on unless set to false) */
+  screenShare?: boolean;
   microphone: boolean;
   fullscreen: boolean;
   tabSwitchLimit: number; // auto-submit after this many (0 = never)
@@ -100,6 +102,7 @@ export type EventType =
   | 'fullscreen_exit'
   | 'mic_off'
   | 'camera_off'
+  | 'screen_share_off'
   | 'voice'
   | 'inactivity'
   | 'network_lost'

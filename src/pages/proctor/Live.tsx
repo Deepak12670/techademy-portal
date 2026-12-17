@@ -8,7 +8,8 @@ import { EVENT_META, RISK_ORDER, RISK_STYLE } from '../../lib/risk';
 import type { Attempt, ProctorEvent, RiskLevel } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Counter, Empty, RiskBadge, SeverityBadge, SimTag, Tabs, ago, cx, fmtTime, hms, initials, inputCls } from '../../components/ui';
-import { AnnounceModal, CandidateFeed, MessageModal, QuickReplies } from '../../components/proctor';
+import { AnnounceModal, MessageModal, QuickReplies } from '../../components/proctor';
+import { LiveTile } from '../../components/LiveVideo';
 
 type Filter = 'all' | 'high' | 'medium' | 'low' | 'disconnected';
 type Sort = 'risk' | 'progress' | 'name' | 'activity';
@@ -24,6 +25,9 @@ export default function Live() {
   const [announce, setAnnounce] = useState(false);
   const [msgTarget, setMsgTarget] = useState<{ attemptId: string; examId: string; name: string } | null>(null);
   const [side, setSide] = useState<'alerts' | 'messages'>('alerts');
+  // live camera video in the tiles (each tile connects while it is on screen); remembered on this device
+  const [liveVideo, setLiveVideo] = useState(() => localStorage.getItem('techademy-grid-video') !== 'off');
+  const toggleVideo = () => setLiveVideo((v) => { localStorage.setItem('techademy-grid-video', v ? 'off' : 'on'); return !v; });
 
   const rows = useMemo(() => {
     if (!exam) return [];
@@ -116,6 +120,9 @@ export default function Live() {
                   <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400" />
                   <input id="live-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or ID" className={inputCls + ' h-9 py-1 pl-8 text-[14px]'} />
                 </div>
+                <label className="flex h-9 cursor-pointer select-none items-center gap-2 rounded-lg bg-white px-2.5 text-[13px] font-medium text-ink-700 ring-1 ring-ink-200" title="Live camera video in every tile. Open a learner to see their screen live.">
+                  <input id="grid-video" type="checkbox" checked={liveVideo} onChange={toggleVideo} className="h-4 w-4 accent-brand-600" />Live video
+                </label>
                 <select id="live-sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-9 rounded-lg bg-white px-2 text-[13px] ring-1 ring-ink-200" aria-label="Sort candidates">
                   <option value="risk">Sort: risk</option><option value="progress">Sort: progress</option><option value="activity">Sort: latest activity</option><option value="name">Sort: name</option>
                 </select>
@@ -123,7 +130,7 @@ export default function Live() {
               {shown.length === 0 ? <Empty icon={<Users />} title="No candidates match" body="Try another filter or search." /> : (
                 <motion.div layout className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(228px,1fr))]">
                   <AnimatePresence>
-                    {shown.map((r) => <Tile key={r.a.id} r={r} total={exam.questionIds.length} now={s.now} onMsg={() => setMsgTarget({ attemptId: r.a.id, examId: exam.id, name: r.u.name })} />)}
+                    {shown.map((r) => <Tile key={r.a.id} r={r} total={exam.questionIds.length} now={s.now} liveVideo={liveVideo} onMsg={() => setMsgTarget({ attemptId: r.a.id, examId: exam.id, name: r.u.name })} />)}
                   </AnimatePresence>
                 </motion.div>
               )}
@@ -164,7 +171,7 @@ function Stat({ icon, tone, label, value, sub, onClick, pulse }: { icon: JSX.Ele
 
 type Row = { a: Attempt; u: { name: string; candidateId?: string }; risk: { score: number; level: RiskLevel }; last?: ProctorEvent; answered: number };
 
-function Tile({ r, total, now, onMsg }: { r: Row; total: number; now: number; onMsg: () => void }) {
+function Tile({ r, total, now, liveVideo, onMsg }: { r: Row; total: number; now: number; liveVideo: boolean; onMsg: () => void }) {
   const { a, u, risk } = r;
   const st = RISK_STYLE[risk.level];
   const done = a.status === 'submitted' || a.status === 'terminated';
@@ -175,7 +182,7 @@ function Tile({ r, total, now, onMsg }: { r: Row; total: number; now: number; on
     <motion.div layout initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ type: 'spring', stiffness: 400, damping: 34 }}
       className={cx('group overflow-hidden rounded-xl bg-white shadow-card ring-1 transition hover:shadow-lift', risk.level === 'critical' ? 'ring-2 ring-red-500' : risk.level === 'high' ? 'ring-2 ring-orange-400' : 'ring-ink-200/80', done && 'opacity-70')}>
       <button onClick={open} className="relative block aspect-[4/3] w-full overflow-hidden bg-navy-950" aria-label={`Open ${u.name}`}>
-        <CandidateFeed a={a} className="h-full w-full transition duration-300 group-hover:scale-[1.03]" />
+        <LiveTile a={a} enabled={liveVideo} className="h-full w-full transition duration-300 group-hover:scale-[1.03]" />
         <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2">
           <RiskBadge level={risk.level} score={risk.score} pulse />
           <span className="flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur">
