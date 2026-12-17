@@ -19,7 +19,7 @@ const KEY_EXTRA: Record<string, KeyExtra> = {
   ...Object.fromEntries(CODING_QS.map((q) => [q.id, { tests: q.tests }])),
 };
 const isCodingQ = (qid: string) => QUESTIONS.find((q) => q.id === qid)?.type === 'coding';
-import { EVENT_META } from '../lib/risk';
+import { EVENT_META, isWarningType } from '../lib/risk';
 
 /** Small deterministic PRNG so the demo looks the same on every load. */
 export function rng(seed: number) {
@@ -121,7 +121,7 @@ export function buildSeed(now = Date.now()): SeedState {
     {
       id: 'EX-2398', code: 'CPF-M02', title: 'Techademy Cloud Practitioner Foundations', batch: 'CC-2026-B4', date: addDays(-7),
       windowStart: '10:00', windowEnd: '13:00', durationMin: 45, questionIds: allIds.slice(0, 20), shuffle: true,
-      rules: { ...defaultRules, tabSwitchLimit: 3 }, status: 'closed', proctorIds: ['u-jordan'], resultsReleased: true, passMark: 65,
+      rules: { ...defaultRules }, status: 'closed', proctorIds: ['u-jordan'], resultsReleased: true, passMark: 65,
     },
     {
       id: 'EX-2420', code: 'DVA-P01', title: 'Techademy Cloud Developer – Associate (Practice)', batch: 'CC-2026-B5', date: addDays(4),
@@ -131,7 +131,7 @@ export function buildSeed(now = Date.now()): SeedState {
     {
       id: 'EX-2425', code: 'SEC-P01', title: 'Techademy Cloud Security Fundamentals (Practice)', batch: 'CC-2026-B4', date: addDays(2),
       windowStart: '10:00', windowEnd: '12:00', durationMin: 50, questionIds: allIds.filter((_, i) => i % 3 !== 2), shuffle: true,
-      rules: { ...defaultRules, tabSwitchLimit: 2 }, status: 'scheduled', proctorIds: ['u-jordan'], resultsReleased: false, passMark: 70,
+      rules: { ...defaultRules }, status: 'scheduled', proctorIds: ['u-jordan'], resultsReleased: false, passMark: 70,
     },
     {
       id: 'EX-2428', code: 'NET-M01', title: 'Techademy Cloud Networking Mock Assessment', batch: 'CC-2026-B4', date: addDays(6),
@@ -179,7 +179,7 @@ export function buildSeed(now = Date.now()): SeedState {
   const makeEvent = (attemptId: string, type: EventType, at: number, hue: number): ProctorEvent => {
     const dur = type === 'no_face' ? 4 + Math.floor(r() * 25) : type === 'looking_away' ? 6 + Math.floor(r() * 14)
       : type === 'voice' ? 5 + Math.floor(r() * 12) : type === 'network_lost' ? 8 + Math.floor(r() * 40) : type === 'camera_off' ? 10 + Math.floor(r() * 30) : 0;
-    return { id: id('ev'), attemptId, type, at, durationSec: dur, severity: EVENT_META[type].severity, simulated: true, reviewed: false, snapshot: { scene: sceneFor(type), hue } };
+    return { id: id('ev'), attemptId, type, at, durationSec: dur, severity: EVENT_META[type].severity, simulated: true, reviewed: false, warning: isWarningType(type), snapshot: { scene: sceneFor(type), hue } };
   };
 
   const pools: Record<string, EventType[]> = {

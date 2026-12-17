@@ -6,7 +6,7 @@ import type {
 import { codingLast, codingMarks, isAnswered, objectiveCorrect, outputsMatch } from '../../shared/grading';
 import { browserCanRun, runInBrowser } from './runner';
 import { SOLUTIONS, buildSeed, sameSet, sceneFor, shuffle, rng, type SeedState } from '../data/seed';
-import { DEFAULT_WEIGHTS, EVENT_META, riskLevel, riskScore } from './risk';
+import { DEFAULT_WEIGHTS, EVENT_META, isWarningType, riskLevel, riskScore } from './risk';
 import { BACKEND_MODE } from './backend';
 import * as Remote from './remote';
 
@@ -218,7 +218,8 @@ function grade(a: Attempt, s: State): { score: number; pending: boolean; marks: 
   }
   return { score: total ? Math.round((got / total) * 100) : 0, pending, marks };
 }
-export const tabCountOf = (attemptId: string, s: State = state) => eventsOf(attemptId, s).filter((e) => e.type === 'tab_switch').length - (s.attempts[attemptId]?.tabOffset ?? 0);
+/** Warnings so far (every kind of rule break counts), less those a proctor forgave when allowing a resume. */
+export const warningCountOf = (attemptId: string, s: State = state) => eventsOf(attemptId, s).filter((e) => e.warning).length - (s.attempts[attemptId]?.tabOffset ?? 0);
 
 /** One run of a program against one input (and, for tests, the expected output). */
 export interface TestResult { input: string; expected: string | null; stdout: string; stderr: string; status: string; statusText?: string; timeMs?: number; passed: boolean | null }
@@ -374,32 +375,37 @@ export const actions = {
    * Logs a proctoring event. `simulated` marks events produced by the demo simulator rather than a real detector.
    * Resolves with the tab-switch count so far (for the learner's warning) and whether the rules submitted the exam.
    */
-  async logEvent(attemptId: string, type: EventType, durationSec: number, simulated: boolean, dataUrl?: string): Promise<{ tabSwitches: number; limit: number; autoSubmitted: boolean }> {
+  async logEvent(attemptId: string, type: EventType, durationSec: number, simulated: boolean, dataUrl?: string): Promise<{ warning: boolean; warnings: number; limit: number; autoSubmitted: boolean }> {
     const a = state.attempts[attemptId];
-    if (!a) return { tabSwitches: 0, limit: 0, autoSubmitted: false };
+    if (!a) return { warning: false, warnings: 0, limit: 0, autoSubmitted: false };
+    // a warning: a rule break while the exam runs, and not the same kind in the last 10 s (the database decides the same way)
+    const now = Date.now();
+    const warning = isWarningType(type) && (a.status === 'in_progress' || a.status === 'disconnected') && !a.pausedAt
+      && (type === 'tab_switch' || !eventsOf(attemptId).some((e) => e.type === type && e.warning && e.at > now - 10_000));
     if (REMOTE) {
-      const local: ProctorEvent = { id: uid('ev'), attemptId, type, at: Date.now(), durationSec, severity: EVENT_META[type].severity, simulated: false, reviewed: false, snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl } };
+      const local: ProctorEvent = { id: uid('ev'), attemptId, type, at: now, durationSec, severity: EVENT_META[type].severity, simulated: false, reviewed: false, warning, snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl } };
       set((s) => ({ events: [...s.events, local] }));
       const r = await Remote.remote.logEvent(attemptId, type, durationSec, dataUrl);
       if (r?.auto_submitted) patchAttempt(attemptId, { status: 'submitted', submitReason: 'auto_rules', submittedAt: Date.now(), lastActivity: 'Auto-submitted (rules)' });
-      return { tabSwitches: r?.tab_switches ?? 0, limit: r?.limit ?? examOf(a).rules.tabSwitchLimit, autoSubmitted: !!r?.auto_submitted };
+      if (r && (r.warning ?? warning) !== warning) set((s) => ({ events: s.events.map((e) => (e.id === local.id ? { ...e, warning: !!r.warning } : e)) }));
+      return { warning: r ? !!(r.warning ?? warning) : warning, warnings: r?.warnings ?? r?.tab_switches ?? warningCountOf(attemptId), limit: r?.limit ?? examOf(a).rules.tabSwitchLimit, autoSubmitted: !!r?.auto_submitted };
     }
     const ev: ProctorEvent = {
-      id: uid('ev'), attemptId, type, at: Date.now(), durationSec, severity: EVENT_META[type].severity, simulated, reviewed: false,
+      id: uid('ev'), attemptId, type, at: now, durationSec, severity: EVENT_META[type].severity, simulated, reviewed: false, warning,
       snapshot: { scene: sceneFor(type), hue: a.hue, dataUrl },
     };
     const face: Attempt['face'] = type === 'multiple_faces' ? 'multiple' : type === 'no_face' ? 'none' : type === 'looking_away' ? 'away' : a.face;
     set((s) => ({ events: [...s.events, ev] }));
     patchAttempt(attemptId, { face, lastActivity: EVENT_META[type].label, lastActivityAt: Date.now(), ...(type === 'camera_off' ? { camera: 'off' } : {}), ...(type === 'mic_off' ? { mic: 'off' } : {}) });
 
-    // exam rule: auto-submit after N tab switches
+    // exam rule: the exam closes at the warning limit
     const exam = examOf(a);
-    const n = tabCountOf(attemptId);
+    const n = warningCountOf(attemptId);
     let autoSubmitted = false;
-    if (type === 'tab_switch' && exam.rules.tabSwitchLimit > 0) {
-      if (n >= exam.rules.tabSwitchLimit && a.status === 'in_progress' && !a.pausedAt) { actions.submitAttempt(attemptId, 'auto_rules', `${n} tab switches (limit ${exam.rules.tabSwitchLimit})`); autoSubmitted = true; }
+    if (warning && exam.rules.tabSwitchLimit > 0 && n >= exam.rules.tabSwitchLimit && a.status === 'in_progress') {
+      actions.submitAttempt(attemptId, 'auto_rules', `${n} warnings (limit ${exam.rules.tabSwitchLimit})`); autoSubmitted = true;
     }
-    return { tabSwitches: n, limit: exam.rules.tabSwitchLimit, autoSubmitted };
+    return { warning, warnings: n, limit: exam.rules.tabSwitchLimit, autoSubmitted };
   },
   setDevice(attemptId: string, p: Partial<Pick<Attempt, 'camera' | 'mic' | 'face'>>) {
     const a = state.attempts[attemptId];
@@ -633,11 +639,11 @@ export const actions = {
     const now = Date.now();
     patchAttempt(attemptId, (x) => ({
       status: 'in_progress', resumePending: true, pausedAt: x.submittedAt ?? now, submittedAt: undefined, score: undefined, gradingPending: false, terminationReason: undefined, submitReason: undefined,
-      extraSec: x.extraSec + extraMin * 60, tabOffset: resetTabs ? eventsOf(attemptId).filter((e) => e.type === 'tab_switch').length : x.tabOffset, resumeCount: (x.resumeCount ?? 0) + 1,
+      extraSec: x.extraSec + extraMin * 60, tabOffset: resetTabs ? eventsOf(attemptId).filter((e) => e.warning).length : x.tabOffset, resumeCount: (x.resumeCount ?? 0) + 1,
       resumeRequestedAt: undefined, resumeNote: undefined, lastActivity: 'Resume allowed by proctor', lastActivityAt: now,
     }));
-    actions.sendMessage({ examId: a.examId, attemptId, from: 'proctor', fromName: me()?.name ?? 'Proctor', kind: 'message', text: 'You can continue your exam from where you stopped. Press "Resume exam" when you are ready; your timer starts again then.' + (extraMin > 0 ? ` ${extraMin} extra minutes were added.` : '') + (resetTabs ? ' Your tab-switch count was reset.' : '') });
-    set((s) => ({ audit: [...s.audit, audit('attempt.resume_allowed', attemptId, [extraMin > 0 && `+${extraMin} min`, resetTabs && 'tab count reset'].filter(Boolean).join('; '))] }));
+    actions.sendMessage({ examId: a.examId, attemptId, from: 'proctor', fromName: me()?.name ?? 'Proctor', kind: 'message', text: 'You can continue your exam from where you stopped. Press "Resume exam" when you are ready; your timer starts again then.' + (extraMin > 0 ? ` ${extraMin} extra minutes were added.` : '') + (resetTabs ? ' Your warning count was reset.' : '') });
+    set((s) => ({ audit: [...s.audit, audit('attempt.resume_allowed', attemptId, [extraMin > 0 && `+${extraMin} min`, resetTabs && 'warning count reset'].filter(Boolean).join('; '))] }));
     return null;
   },
   /** The learner presses "Resume exam": the clock starts again from where it stopped. */
@@ -801,7 +807,7 @@ function pickChanged(next: Record<string, Attempt>, current: Record<string, Atte
 function simEvent(a: Attempt, type: EventType, at: number): ProctorEvent {
   const dur = type === 'no_face' ? 4 + Math.floor(R() * 20) : type === 'looking_away' ? 6 + Math.floor(R() * 12) : type === 'voice' ? 5 + Math.floor(R() * 10) : type === 'network_lost' ? 10 + Math.floor(R() * 30) : type === 'camera_off' ? 10 + Math.floor(R() * 20) : 0;
   const snap: SnapshotSpec = { scene: sceneFor(type), hue: a.hue };
-  return { id: uid('ev'), attemptId: a.id, type, at, durationSec: dur, severity: EVENT_META[type].severity, simulated: true, reviewed: false, snapshot: snap };
+  return { id: uid('ev'), attemptId: a.id, type, at, durationSec: dur, severity: EVENT_META[type].severity, simulated: true, reviewed: false, warning: isWarningType(type), snapshot: snap };
 }
 
 // Only one tab drives the simulation (a simple lease in localStorage).

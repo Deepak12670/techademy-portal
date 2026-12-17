@@ -1,6 +1,6 @@
 import { Eraser, PlayCircle, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
-import { actions, examOf, me, tabCountOf, toast, useStore, userOf } from '../lib/store';
+import { actions, examOf, me, warningCountOf, toast, useStore, userOf } from '../lib/store';
 import type { Attempt } from '../lib/types';
 import { Button, Modal, cx, fmtTime, hms, inputCls } from './ui';
 
@@ -19,7 +19,7 @@ export function AllowResumeButton({ attempt, size = 'sm', className }: { attempt
   const u = userOf(attempt, s);
   if (!canResume(attempt, exam.status === 'live')) return null;
   const left = Math.max(0, actions.timeLeftAtStop(attempt));
-  const tabs = tabCountOf(attempt.id, s);
+  const tabs = warningCountOf(attempt.id, s);
   const answered = Object.values(attempt.answers).filter((x) => x.some((v) => v.trim())).length;
 
   const go = async () => {
@@ -49,7 +49,7 @@ export function AllowResumeButton({ attempt, size = 'sm', className }: { attempt
           <p>The learner continues from the question where they stopped, with all {answered} saved answer{answered === 1 ? '' : 's'}. Their score and any marks are cleared until they submit again. The timer stays frozen until they press <b>Resume exam</b>.</p>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-lg bg-ink-50 p-2"><p className="font-mono text-lg font-semibold text-ink-900">{hms(left)}</p><p className="text-xs text-ink-500">Time left at stop</p></div>
-            <div className="rounded-lg bg-ink-50 p-2"><p className="text-lg font-semibold text-ink-900">{tabs}</p><p className="text-xs text-ink-500">Tab switches counted</p></div>
+            <div className="rounded-lg bg-ink-50 p-2"><p className="text-lg font-semibold text-ink-900">{tabs}</p><p className="text-xs text-ink-500">Warnings counted</p></div>
             <div className="rounded-lg bg-ink-50 p-2"><p className="text-lg font-semibold text-ink-900">{attempt.resumeCount ?? 0}</p><p className="text-xs text-ink-500">Earlier resumes</p></div>
           </div>
           <label className="block">
@@ -60,7 +60,7 @@ export function AllowResumeButton({ attempt, size = 'sm', className }: { attempt
           {exam.rules.tabSwitchLimit > 0 && (
             <label className="flex items-start gap-2">
               <input id="resume-reset-tabs" type="checkbox" checked={reset} onChange={(e) => setReset(e.target.checked)} className="mt-1" />
-              <span>Reset the tab-switch count (limit {exam.rules.tabSwitchLimit}). Use this when the exam was auto-submitted for tab switching and you accept the reason. Earlier events stay in the record.</span>
+              <span>Reset the warning count (limit {exam.rules.tabSwitchLimit}). Use this when the exam closed at the warning limit and you accept the reason. Earlier events stay in the record.</span>
             </label>
           )}
           {err && <p className="rounded-lg bg-red-50 p-2 text-[13px] text-red-700">{err}</p>}

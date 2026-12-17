@@ -4,7 +4,7 @@ import {
   Maximize, Megaphone, MessageSquare, Mic, MicOff, Minimize, MonitorUp, PauseCircle, PlayCircle, ScanFace, Send, Wifi, WifiOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { actions, examOf, getState, remainingSec, tabCountOf, useStore, userOf, toast } from '../../lib/store';
+import { actions, examOf, getState, remainingSec, warningCountOf, useStore, userOf, toast } from '../../lib/store';
 import { isAnswered, TYPE_LABEL } from '../../../shared/grading';
 import CodingPane from './CodingPane';
 import { answerLearnerMessage } from '../../lib/aiProctor';
@@ -12,7 +12,7 @@ import { AUTO_REPLY_MS } from '../../lib/replies';
 import { chime, isEmbedded, snapshot, useFaceDetector, useMediaStream, useVoiceDetector } from '../../lib/proctoring';
 import { BACKEND_MODE } from '../../lib/backend';
 import { screenShare, useLiveBroadcast, useScreenShare } from '../../lib/liveVideo';
-import { EVENT_META } from '../../lib/risk';
+import { EVENT_META, isWarningType } from '../../lib/risk';
 import type { EventType, Question } from '../../lib/types';
 import { Button, Modal, Pill, cx, fmtShort, hms } from '../../components/ui';
 import { SimFeed } from '../../components/SimFeed';
@@ -50,9 +50,11 @@ export default function Exam({ attemptId }: { attemptId: string }) {
   if (fs) beenFs.current = true;
   const [online, setOnline] = useState(navigator.onLine);
   const [warning, setWarning] = useState<{ text: string; type: EventType; title?: string; strong?: boolean } | null>(null);
+  // a strict warning: red, in the middle of the screen, until the learner presses "I understand"
+  const [strict, setStrict] = useState<StrictWarning | null>(null);
   const [confirmAck, setConfirmAck] = useState(false);
   const tabLimit = exam.rules.tabSwitchLimit;
-  const tabCount = tabCountOf(attemptId, s);
+  const tabCount = warningCountOf(attemptId, s);
   const [savedAt, setSavedAt] = useState<number>(Date.now());
   const [chatOpen, setChatOpen] = useState(true);
   const [simFace, setSimFace] = useState<'normal' | 'two' | 'empty' | 'away' | 'talking'>('normal');
@@ -95,13 +97,13 @@ export default function Exam({ attemptId }: { attemptId: string }) {
     const shot = snapshot(videoRef.current);
     const done = actions.logEvent(attemptId, type, dur, simulated, shot);
     const now = Date.now();
-    if (type === 'tab_switch') {
-      // Every tab switch is counted and the learner is told how many remain before the exam submits itself.
+    if (isWarningType(type)) {
+      // Every rule break is a warning, counted together; the learner sees how many are left before the exam closes.
       const limit = examOf(getState().attempts[attemptId]).rules.tabSwitchLimit;
-      const show = (n: number, lim: number) => setWarning(tabWarning(n, lim));
-      show(tabCountOf(attemptId), limit);
-      void done.then((r) => { if (r.tabSwitches) show(r.tabSwitches, r.limit); });
-      chime();
+      const mine = getState().events.filter((e) => e.attemptId === attemptId);
+      const counted = !!mine[mine.length - 1]?.warning;
+      if (counted) { setWarning(null); setStrict(strictWarning(type, warningCountOf(attemptId), limit)); chime(); }
+      void done.then((r) => { if (r.warning) setStrict(strictWarning(type, r.warnings, r.limit)); });
       return;
     }
     if (!lastWarn.current[type] || now - lastWarn.current[type] > 8000) {
@@ -328,7 +330,7 @@ export default function Exam({ attemptId }: { attemptId: string }) {
             {exam.rules.microphone && <StatusChip ok={media.mic === 'on' || simCam} icon={media.mic === 'on' || simCam ? <Mic size={14} /> : <MicOff size={14} />} label="Mic" />}
             {needScreen && !demoEmbed && <StatusChip ok={!!shared} icon={<MonitorUp size={14} />} label={shared ? 'Screen shared' : 'Screen not shared'} />}
             <StatusChip ok={online} icon={online ? <Wifi size={14} /> : <WifiOff size={14} />} label={online ? 'Online' : 'Offline'} />
-            {tabLimit > 0 && <span data-testid="tab-count" title="Leaving the exam window counts as a tab switch. At the limit the exam submits automatically." className={cx('hidden h-8 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium md:flex', tabCount === 0 ? 'bg-white/10 text-slate-300' : tabCount >= tabLimit - 1 ? 'bg-red-500/25 text-red-200' : 'bg-amber-400/20 text-amber-200')}>Tab switches {tabCount}/{tabLimit}</span>}
+            {tabLimit > 0 && <span data-testid="warning-count" title="Every rule break (other faces, leaving the window, talking…) is a warning. At the limit the exam closes automatically." className={cx('hidden h-8 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium md:flex', tabCount === 0 ? 'bg-white/10 text-slate-300' : tabCount >= tabLimit - 1 ? 'bg-red-500/25 text-red-200' : 'bg-amber-400/20 text-amber-200')}>Warnings {tabCount}/{tabLimit}</span>}
             <button onClick={toggleFs} className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] font-medium text-slate-200 ring-1 ring-white/15 hover:bg-white/10 sm:flex">{fs ? <Minimize size={14} /> : <Maximize size={14} />}{fs ? 'Exit full screen' : 'Full screen'}</button>
             <div className={cx('flex h-9 items-center gap-2 rounded-lg px-3 font-mono text-[17px] font-semibold tabular-nums transition-colors', timerTone)} aria-live="polite" title="Time remaining">
               <Clock size={16} />{hms(liveRemaining)}
@@ -502,6 +504,34 @@ export default function Exam({ attemptId }: { attemptId: string }) {
       </AnimatePresence>
       <AutoDismiss value={warning && !warning.strong ? warning : null} clear={() => setWarning(null)} />
 
+      {/* strict warning: every rule break, counted towards the limit */}
+      <AnimatePresence>
+        {strict && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] grid place-items-center bg-red-950/70 p-4 backdrop-blur-sm" data-testid="strict-warning">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} role="alertdialog" aria-labelledby="strict-title" className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl ring-4 ring-red-600">
+              <div className="flex items-center gap-3 bg-red-600 px-5 py-4 text-white">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20"><AlertTriangle size={24} /></div>
+                <div>
+                  <p className="text-[12px] font-semibold uppercase tracking-wider text-red-100">{strict.closed ? 'Exam closed' : strict.final ? 'Final warning' : `Warning ${strict.count}${strict.limit > 0 ? ` of ${strict.limit}` : ''}`}</p>
+                  <p id="strict-title" className="text-xl font-bold">{strict.title}</p>
+                </div>
+              </div>
+              <div className="p-5">
+                <p className="text-[16px] font-medium leading-relaxed text-ink-900">{strict.text}</p>
+                {strict.limit > 0 && (
+                  <div className="mt-4 flex items-center gap-1.5" aria-label={`${strict.count} of ${strict.limit} warnings`}>
+                    {Array.from({ length: strict.limit }, (_, i) => <span key={i} className={cx('h-2.5 flex-1 rounded-full', i < strict.count ? 'bg-red-600' : 'bg-ink-200')} />)}
+                  </div>
+                )}
+                <p className={cx('mt-3 text-[14px] font-semibold', strict.final || strict.closed ? 'text-red-700' : 'text-ink-700')}>{strict.note}</p>
+                <p className="mt-1 text-[12.5px] text-ink-500">Your proctor has been notified and this is recorded with a snapshot.</p>
+                <Button id="warn-ack" size="lg" variant="danger" className="mt-5 w-full" onClick={() => setStrict(null)}>I understand</Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* proctor message requiring acknowledgement */}
       <Modal open={!!pendingAck} onClose={() => {}} title={<span className="flex items-center gap-2"><BellRing size={18} className="text-amber-500" />{pendingAck?.kind === 'warning' ? 'Warning from your proctor' : 'Message from your proctor'}</span>}
         footer={<Button onClick={() => pendingAck && actions.ack(pendingAck.id)}>I understand</Button>}>
@@ -643,13 +673,29 @@ function ResumeGate({ attemptId, index, total, left, answered }: { attemptId: st
   );
 }
 
-/** Tab-switch warning: counts up to the limit, and says plainly when the next one submits the exam. */
-function tabWarning(n: number, limit: number): { text: string; type: EventType; title: string; strong: boolean } {
-  if (limit <= 0) return { type: 'tab_switch', title: 'You left the exam window', text: 'Leaving the exam window is logged and your proctor is notified. Please stay on this page.', strong: false };
+interface StrictWarning { type: EventType; title: string; text: string; count: number; limit: number; final: boolean; closed: boolean; note: string }
+const STRICT: Partial<Record<EventType, [string, string]>> = {
+  multiple_faces: ['Multiple faces detected', 'Only you should be visible on camera. Nobody else may be in the room or in view of the camera.'],
+  no_face: ['Your face is not visible', 'Sit in front of the camera. Your face must be clearly visible for the whole exam.'],
+  looking_away: ['You looked away from the screen', 'Keep your eyes on the exam screen at all times.'],
+  tab_switch: ['You left the exam window', 'Switching to another tab, window or app is not allowed. Stay on this page.'],
+  fullscreen_exit: ['You left full screen', 'The exam must stay in full screen for the whole time.'],
+  voice: ['Talking detected', 'Work in silence. Talking or reading aloud is not allowed.'],
+  copy_paste: ['Copy, paste and shortcuts are not allowed', 'Copying, pasting, right-click and keyboard shortcuts are blocked during the exam.'],
+  camera_off: ['Your camera turned off', 'Turn your camera back on. It must stay on for the whole exam.'],
+  mic_off: ['Your microphone turned off', 'Turn your microphone back on. It must stay on for the whole exam.'],
+  screen_share_off: ['You stopped sharing your screen', 'Share your entire screen again. It must stay shared for the whole exam.'],
+};
+/** The strict warning for a rule break: what happened, how many warnings so far, and what happens at the limit. */
+function strictWarning(type: EventType, n: number, limit: number): StrictWarning {
+  const [title, text] = STRICT[type] ?? [EVENT_META[type].label, 'This is not allowed during the exam.'];
   const left = limit - n;
-  if (left <= 0) return { type: 'tab_switch', title: 'Exam submitted automatically', text: `You left the exam window ${n} times (limit ${limit}). Your answers have been submitted.`, strong: true };
-  if (left === 1) return { type: 'tab_switch', title: `Final warning: tab switch ${n} of ${limit}`, text: 'One more tab switch and your exam is submitted automatically, with the answers you have now. Stay on this page.', strong: true };
-  return { type: 'tab_switch', title: `Warning: tab switch ${n} of ${limit}`, text: `You left the exam window. Your proctor has been notified. After ${limit} tab switches the exam submits automatically (${left} left).`, strong: n >= limit - 2 };
+  const closed = limit > 0 && left <= 0, final = limit > 0 && left === 1;
+  const note = limit <= 0 ? 'Every warning is recorded for your proctor.'
+    : closed ? `You reached ${limit} warnings, so your exam has been closed and your answers submitted.`
+      : final ? 'One more warning of any kind and your exam closes automatically.'
+        : `After ${limit} warnings of any kind your exam closes automatically. ${left} left.`;
+  return { type, title, text, count: Math.max(0, n), limit, final, closed, note };
 }
 
 function AutoDismiss({ value, clear }: { value: unknown; clear: () => void }) {

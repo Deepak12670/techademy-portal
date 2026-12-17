@@ -69,7 +69,7 @@ export default function Done({ attemptId }: { attemptId: string }) {
             </motion.div>
             <h1 className="mt-4 text-2xl font-semibold">{terminated ? 'Your exam was ended by the proctor' : 'Exam submitted'}</h1>
             <p className="mt-1 text-sm text-slate-300">{exam.title}</p>
-            {a.lastActivity.startsWith('Auto-submitted') && <p className="mx-auto mt-3 max-w-sm rounded-lg bg-white/10 px-3 py-1.5 text-[13px] text-amber-200">{a.lastActivity.includes('time') ? 'Time ran out, so your answers were submitted automatically.' : 'The tab-switch limit was reached, so your answers were submitted automatically.'}</p>}
+            {a.lastActivity.startsWith('Auto-submitted') && <p className="mx-auto mt-3 max-w-sm rounded-lg bg-white/10 px-3 py-1.5 text-[13px] text-amber-200">{a.lastActivity.includes('time') ? 'Time ran out, so your answers were submitted automatically.' : 'You reached the warning limit, so your exam was closed and your answers submitted automatically.'}</p>}
           </div>
           <div className="grid grid-cols-3 divide-x divide-ink-100 border-b border-ink-100">
             <div className="p-4"><p className="text-xl font-semibold text-ink-900">{answered}/{a.questionOrder.length}</p><p className="text-xs text-ink-500">Answered</p></div>

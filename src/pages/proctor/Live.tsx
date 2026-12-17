@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Activity, AlertOctagon, ArrowUpRight, Bell, CheckCheck, CheckCircle2, Clock, Flag, Megaphone, MessageSquare, Radio, ScanFace, Search, Send, Users, WifiOff,
+  Activity, AlertOctagon, ArrowUpRight, Bell, CheckCheck, CheckCircle2, Clock, Flag, Megaphone, MessageSquare, PauseCircle, Radio, ScanFace, Search, Send, Users, WifiOff,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { actions, attemptRisk, toast, useStore, type State } from '../../lib/store';
@@ -36,7 +36,8 @@ export default function Live() {
       const risk = attemptRisk(a, s);
       const evs = s.events.filter((e) => e.attemptId === a.id);
       const last = evs.reduce<ProctorEvent | undefined>((m, e) => (!m || e.at > m.at ? e : m), undefined);
-      return { a, u, risk, last, answered: Object.values(a.answers).filter((x) => x.length).length };
+      const multi = a.face === 'multiple' || evs.some((e) => e.type === 'multiple_faces' && !e.reviewed);
+      return { a, u, risk, last, multi, section: sectionOf(a, multi), answered: Object.values(a.answers).filter((x) => x.length).length };
     });
   }, [s, exam]);
 
@@ -128,13 +129,30 @@ export default function Live() {
                 </select>
               </div>
               {shown.length === 0 ? <Empty icon={<Users />} title="No candidates match" body="Try another filter or search." /> : (
-                <motion.div layout className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(228px,1fr))]">
-                  <AnimatePresence>
-                    {shown.map((r) => <Tile key={r.a.id} r={r} total={exam.questionIds.length} now={s.now} liveVideo={liveVideo} onMsg={() => setMsgTarget({ attemptId: r.a.id, examId: exam.id, name: r.u.name })} />)}
-                  </AnimatePresence>
-                </motion.div>
+                <div className="space-y-6">
+                  {SECTIONS.map((sec) => {
+                    const list = shown.filter((r) => r.section === sec.key);
+                    return (
+                      <div key={sec.key} data-testid={`section-${sec.key}`}>
+                        <div className={cx('mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-4 py-2.5 ring-1', sec.box)}>
+                          <span className={cx('grid h-8 w-8 place-items-center rounded-lg', sec.icon)}>{sec.glyph}</span>
+                          <h2 className="text-[15px] font-semibold text-ink-900">{sec.title}</h2>
+                          <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums', sec.count)} data-testid={`count-${sec.key}`}>{list.length}</span>
+                          <span className="text-[12.5px] text-ink-500">{sec.sub}</span>
+                        </div>
+                        {list.length === 0 ? <p className="rounded-xl border border-dashed border-ink-200 px-4 py-4 text-center text-[13px] text-ink-400">No learners here right now.</p> : (
+                          <motion.div layout className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(228px,1fr))]">
+                            <AnimatePresence>
+                              {list.map((r) => <Tile key={r.a.id} r={r} total={exam.questionIds.length} now={s.now} liveVideo={liveVideo} onMsg={() => setMsgTarget({ attemptId: r.a.id, examId: exam.id, name: r.u.name })} />)}
+                            </AnimatePresence>
+                          </motion.div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-              <p className="mt-4 text-xs text-ink-500">Tiles show a snapshot refreshed every 15–30 seconds, not live video. Flags are prompts for review, not proof of misconduct.</p>
+              <p className="mt-4 text-xs text-ink-500">Tiles play the camera live while they are on screen (snapshots when live video is off or not reachable). Flags are prompts for review, not proof of misconduct.</p>
             </section>
 
             {/* alerts sidebar */}
@@ -169,7 +187,22 @@ function Stat({ icon, tone, label, value, sub, onClick, pulse }: { icon: JSX.Ele
   );
 }
 
-type Row = { a: Attempt; u: { name: string; candidateId?: string }; risk: { score: number; level: RiskLevel }; last?: ProctorEvent; answered: number };
+type Section = 'multi' | 'stopped' | 'others';
+type Row = { a: Attempt; u: { name: string; candidateId?: string }; risk: { score: number; level: RiskLevel }; last?: ProctorEvent; answered: number; multi: boolean; section: Section };
+
+/** The grid is split: a second face in view first, then exams that stopped (by mistake or by the rules), then everyone else. */
+function sectionOf(a: Attempt, multi: boolean): Section {
+  const open = a.status === 'in_progress' || a.status === 'disconnected';
+  if (open && multi && !a.resumePending) return 'multi';
+  const autoClosed = a.status === 'submitted' && (a.submitReason ? a.submitReason !== 'learner' : a.lastActivity.startsWith('Auto-submitted'));
+  if (a.status === 'disconnected' || a.status === 'terminated' || autoClosed || a.resumeRequestedAt || a.resumePending) return 'stopped';
+  return 'others';
+}
+const SECTIONS: { key: Section; title: string; sub: string; box: string; icon: string; count: string; glyph: JSX.Element }[] = [
+  { key: 'multi', title: 'Multiple faces detected', sub: 'Another person may be in view. Check these first.', box: 'bg-red-50 ring-red-200', icon: 'bg-red-600 text-white', count: 'bg-red-600 text-white', glyph: <Users size={16} /> },
+  { key: 'stopped', title: 'Exam stopped', sub: 'Disconnected, closed by the warning limit or time, ended, or asking to resume', box: 'bg-amber-50 ring-amber-200', icon: 'bg-amber-500 text-white', count: 'bg-amber-500 text-white', glyph: <PauseCircle size={16} /> },
+  { key: 'others', title: 'All other learners', sub: 'Writing the exam, or submitted it themselves', box: 'bg-white ring-ink-200', icon: 'bg-navy-900 text-white', count: 'bg-ink-100 text-ink-700', glyph: <Activity size={16} /> },
+];
 
 function Tile({ r, total, now, liveVideo, onMsg }: { r: Row; total: number; now: number; liveVideo: boolean; onMsg: () => void }) {
   const { a, u, risk } = r;

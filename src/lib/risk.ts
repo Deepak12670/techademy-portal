@@ -16,6 +16,10 @@ export const EVENT_META: Record<EventType, { label: string; severity: Severity; 
   identity_mismatch: { label: 'Identity mismatch', severity: 'critical', serious: true },
 };
 
+/** Rule breaks that warn the learner. They are counted together; at the exam's limit the exam closes. */
+export const WARNING_TYPES: EventType[] = ['multiple_faces', 'no_face', 'looking_away', 'tab_switch', 'fullscreen_exit', 'voice', 'copy_paste', 'camera_off', 'mic_off', 'screen_share_off'];
+export const isWarningType = (t: EventType) => WARNING_TYPES.includes(t);
+
 export const DEFAULT_WEIGHTS: RiskWeights = {
   perEvent: {
     multiple_faces: 22, no_face: 8, looking_away: 4, tab_switch: 7, fullscreen_exit: 5,

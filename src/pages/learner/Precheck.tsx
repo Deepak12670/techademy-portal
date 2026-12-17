@@ -270,7 +270,7 @@ export default function Precheck({ attemptId }: { attemptId: string }) {
                   <li>• Answers save automatically as you go</li>
                   {paperSummary(exam.questionIds, s).includes('coding') && <li>• MCQs come first, then the coding questions. Switch between the two sections at any time</li>}
                   <li>• Stay in full screen; leaving is logged</li>
-                  <li>• {exam.rules.tabSwitchLimit ? `After ${exam.rules.tabSwitchLimit} tab switches the exam submits automatically` : 'Tab switches are logged'}</li>
+                  <li>• {exam.rules.tabSwitchLimit ? `Every rule break is a warning (another face, leaving the window, talking…). After ${exam.rules.tabSwitchLimit} warnings the exam closes automatically` : 'Every rule break is a warning and is recorded'}</li>
                   <li>• Use “Ask the proctor” for any problem</li>
                   <li>• The keyboard is off: use the mouse to answer, Enter for next question</li>
                   <li>• If you lose connection, sign back in to resume</li>

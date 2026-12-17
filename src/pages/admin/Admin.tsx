@@ -312,7 +312,7 @@ function ExamEditor({ initial, isNew, onClose }: { initial: Exam; isNew: boolean
             ))}
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Auto-submit after tab switches" hint="0 = never auto-submit"><input id="ex-tabs" type="number" min={0} className={inputCls} value={e.rules.tabSwitchLimit} onChange={(x) => rule({ tabSwitchLimit: +x.target.value })} /></Field>
+            <Field label="Close the exam after warnings" hint="Every rule break counts (other faces, tab switch, talking…). 0 = never"><input id="ex-tabs" type="number" min={0} className={inputCls} value={e.rules.tabSwitchLimit} onChange={(x) => rule({ tabSwitchLimit: +x.target.value })} /></Field>
             <Field label="Snapshot every (s)"><input id="ex-snap" type="number" min={30} className={inputCls} value={e.rules.snapshotSeconds} onChange={(x) => rule({ snapshotSeconds: +x.target.value })} /></Field>
             <Field label={`Noise threshold · ${e.rules.noiseThreshold}`}><input id="ex-noise" type="range" min={10} max={90} value={e.rules.noiseThreshold} onChange={(x) => rule({ noiseThreshold: +x.target.value })} className="w-full accent-brand-600" /></Field>
             <Field label="Look-away flag after (s)"><input id="ex-look" type="number" min={2} className={inputCls} value={e.rules.lookAwaySeconds} onChange={(x) => rule({ lookAwaySeconds: +x.target.value })} /></Field>

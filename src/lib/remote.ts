@@ -118,7 +118,7 @@ function toAttempt(r: Row, x: { answers: Row[]; marks: Row[]; notes: Row[]; deci
 const myAttempt = (r: Row) => r.learner === session.userId;
 
 const toEvent = (r: Row, hue: number): ProctorEvent => ({
-  id: r.id, attemptId: r.attempt_id, type: r.type, at: t(r.at)!, durationSec: r.duration_sec, severity: r.severity, simulated: r.simulated, reviewed: r.reviewed,
+  id: r.id, attemptId: r.attempt_id, type: r.type, at: t(r.at)!, durationSec: r.duration_sec, severity: r.severity, simulated: r.simulated, reviewed: r.reviewed, warning: !!r.warning,
   snapshot: { scene: sceneFor(r.type as EventType), hue, dataUrl: url('snapshots', r.snapshot_path) },
 });
 const toMessage = (r: Row): ChatMessage => ({
@@ -382,7 +382,7 @@ export const remote = {
   },
 
   /** Returns the server's tab-switch count and whether the rules auto-submitted the exam. */
-  async logEvent(attemptId: string, type: EventType, durationSec: number, dataUrl?: string): Promise<{ tab_switches: number; limit: number; auto_submitted: boolean } | undefined> {
+  async logEvent(attemptId: string, type: EventType, durationSec: number, dataUrl?: string): Promise<{ warning?: boolean; warnings?: number; tab_switches: number; limit: number; auto_submitted: boolean } | undefined> {
     const path = dataUrl ? await upload(attemptId, dataUrl, 'event') : undefined;
     const r = await run(db().rpc('log_event', { p_attempt: attemptId, p_type: type, p_duration: durationSec, p_severity: EVENT_META[type].severity, p_snapshot: path ?? null }), 'Could not record a proctoring event', ['events']);
     if ((r as Row)?.auto_submitted) refresh('attempts');
