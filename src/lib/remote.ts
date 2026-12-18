@@ -420,6 +420,14 @@ export const remote = {
     fire(db().from('audit').insert({ action: 'exam.save', target: e.id, detail: e.title, actor: session.userId }));
     refresh('exams');
   },
+  /** Copies an exam into a new draft for a batch; resolves with its id, or an error message. */
+  async copyExam(sourceId: string, batch: string): Promise<{ id?: string; error?: string }> {
+    const { data, error } = await db().rpc('copy_exam', { p_source: sourceId, p_batch: batch });
+    if (error) return { error: error.message };
+    const exams = await loadExams();
+    host.set(() => ({ exams }));
+    return { id: (data as Row).id };
+  },
   /** Saves a proctor's plan; resolves with the database's error message, or null. */
   async planExam(id: string, plan: ExamPlan): Promise<string | null> {
     const { error } = await db().rpc('plan_exam', { p_exam: id, p_plan: plan });

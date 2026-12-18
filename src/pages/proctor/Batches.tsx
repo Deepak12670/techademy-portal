@@ -1,11 +1,11 @@
 import {
-  AlertTriangle, ArrowLeft, BookOpen, CalendarClock, CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, Plus, Radio, Settings2, Shuffle, Trash2, Upload, Users,
+  AlertTriangle, ArrowLeft, CalendarPlus, Copy, BookOpen, CalendarClock, CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, Plus, Radio, Settings2, Shuffle, Trash2, Upload, Users,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { actions, applyPlan, me, planProblem, toast, useStore, windowAt, type BatchTab, type State } from '../../lib/store';
 import type { Exam, ExamSlot, User } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
-import { Button, Empty, Field, Pill, Tabs, cx, fmtDate, inputCls } from '../../components/ui';
+import { Button, Empty, Field, Modal, Pill, Tabs, cx, fmtDate, inputCls } from '../../components/ui';
 import { QuestionBank } from '../staff/QuestionBank';
 import { readTable, TABLE_FILE_ACCEPT } from '../../lib/questionFiles';
 import { parseSchedule, scheduleTemplate, splitEvenly, type PlannedExam } from '../../lib/scheduleImport';
@@ -56,6 +56,7 @@ export default function Batches() {
   const [batch, setBatch] = useState<string>('all');
   const shown = batch === 'all' ? batches : batches.filter((b) => b === batch);
   const open = (b: string, tab?: BatchTab, examId?: string) => actions.navigate({ name: 'proctor-batch', batch: b, tab, examId });
+  const [planFor, setPlanFor] = useState<{ batch: string; source?: string } | null>(null);
 
   return (
     <ProctorShell active="batches">
@@ -86,10 +87,11 @@ export default function Batches() {
                       <h2 className="text-[16px] font-semibold text-ink-900 hover:text-brand-700">{b}</h2>
                       <p className="text-[12.5px] text-ink-500">{n} learner{n === 1 ? '' : 's'} · {exams.length} exam{exams.length === 1 ? '' : 's'}</p>
                     </button>
+                    <Button size="sm" variant="secondary" onClick={() => setPlanFor({ batch: b })} data-testid="plan-exam-btn"><CalendarPlus size={15} />Plan exam</Button>
                     <Button size="sm" onClick={() => open(b)} data-testid="open-batch"><Settings2 size={15} />Open batch<ChevronRight size={15} /></Button>
                   </header>
                   {!exams.length ? <p className="px-5 py-6 text-sm text-ink-500">No exams for this batch yet. Open the batch to plan one.</p> : (
-                    <ul className="divide-y divide-ink-100">{exams.map(({ e, p }) => <ExamRow key={e.id} e={e} p={p} s={s} onPlan={() => open(b, 'plan', e.id)} />)}</ul>
+                    <ul className="divide-y divide-ink-100">{exams.map(({ e, p }) => <ExamRow key={e.id} e={e} p={p} s={s} onPlan={() => open(b, 'plan', e.id)} onCopy={() => setPlanFor({ batch: b, source: e.id })} />)}</ul>
                   )}
                 </section>
               );
@@ -97,11 +99,12 @@ export default function Batches() {
           </div>
         )}
       </div>
+      {planFor && <PlanExamModal batch={planFor.batch} source={planFor.source} onClose={() => setPlanFor(null)} />}
     </ProctorShell>
   );
 }
 
-function ExamRow({ e, p, s, onPlan }: { e: Exam; p: Phase; s: State; onPlan?: () => void }) {
+function ExamRow({ e, p, s, onPlan, onCopy }: { e: Exam; p: Phase; s: State; onPlan?: () => void; onCopy?: () => void }) {
   const u = me(s)!;
   const at = Object.values(s.attempts).filter((a) => a.examId === e.id);
   const writing = at.filter((a) => a.status === 'in_progress' || a.status === 'disconnected').length;
@@ -128,7 +131,8 @@ function ExamRow({ e, p, s, onPlan }: { e: Exam; p: Phase; s: State; onPlan?: ()
         <Pill tone={e.status === 'live' ? 'red' : e.status === 'scheduled' ? 'blue' : 'slate'} className="capitalize">{e.status}</Pill>
         <div className="ml-auto flex items-center gap-2">
           {e.status === 'live' && <Button size="sm" variant="secondary" onClick={() => actions.navigate({ name: 'proctor-live' })}><Radio size={14} />Watch live</Button>}
-          {canPlan(u, e) && onPlan && <Button size="sm" variant="secondary" onClick={onPlan}>Plan</Button>}
+          {canPlan(u, e) && onPlan && <Button size="sm" variant="secondary" onClick={onPlan} data-testid="plan-row"><CalendarPlus size={14} />Plan</Button>}
+          {!canPlan(u, e) && onCopy && <Button size="sm" variant="secondary" onClick={onCopy} data-testid="copy-row" title="Plan a new exam like this one for a batch: same questions, length and rules"><Copy size={14} />Plan a copy</Button>}
         </div>
       </div>
       {!!e.slots?.length && (
@@ -155,6 +159,7 @@ export function BatchPage({ batch, tab: tab0, examId: exam0 }: { batch: string; 
   const exam = s.exams.find((e) => e.id === examId);
   const learners = learnersOf(s, batch);
   const plan = (id: string) => { setExamId(id); setTab('plan'); };
+  const [planFor, setPlanFor] = useState<{ source?: string } | null>(null);
 
   const picker = (
     <Field label="Exam">
@@ -175,6 +180,7 @@ export function BatchPage({ batch, tab: tab0, examId: exam0 }: { batch: string; 
             <h1 className="text-[22px] font-semibold tracking-tight text-ink-900" data-testid="batch-title">{batch}</h1>
             <p className="mt-1 text-sm text-ink-500">{learners.length} learners · {inBatch.length} exams · times are in your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone})</p>
           </div>
+          <Button onClick={() => setPlanFor({})} data-testid="plan-exam-btn"><CalendarPlus size={16} />Plan exam</Button>
         </div>
         <div className="mt-5" data-testid="batch-tabs">
           <Tabs<BatchTab> value={tab} onChange={setTab} items={[
@@ -189,23 +195,79 @@ export function BatchPage({ batch, tab: tab0, examId: exam0 }: { batch: string; 
         <div className="mt-5">
           {tab === 'exams' && (
             <div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-ink-200">
-              {!inBatch.length ? <p className="px-5 py-6 text-sm text-ink-500">No exams for this batch yet. Use “Timings & slots” to plan one.</p> : (
-                <ul className="divide-y divide-ink-100">{inBatch.map(({ e, p }) => <ExamRow key={e.id} e={e} p={p} s={s} onPlan={() => plan(e.id)} />)}</ul>
+              {!inBatch.length ? <p className="px-5 py-6 text-sm text-ink-500">No exams for this batch yet. Use “Plan exam” to plan one.</p> : (
+                <ul className="divide-y divide-ink-100">{inBatch.map(({ e, p }) => <ExamRow key={e.id} e={e} p={p} s={s} onPlan={() => plan(e.id)} onCopy={() => setPlanFor({ source: e.id })} />)}</ul>
               )}
             </div>
           )}
-          {tab === 'plan' && <Panel>{picker}{exam ? <PlanForm key={exam.id} exam={exam} batch={batch} learners={learners} s={s} /> : <NoExam />}</Panel>}
-          {tab === 'rules' && <Panel>{picker}{exam ? <RulesForm key={exam.id} exam={exam} s={s} /> : <NoExam />}</Panel>}
+          {tab === 'plan' && <Panel>{picker}{exam ? <PlanForm key={exam.id} exam={exam} batch={batch} learners={learners} s={s} /> : <NoExam onPlan={() => setPlanFor({})} />}</Panel>}
+          {tab === 'rules' && <Panel>{picker}{exam ? <RulesForm key={exam.id} exam={exam} s={s} /> : <NoExam onPlan={() => setPlanFor({})} />}</Panel>}
           {tab === 'upload' && <Panel><UploadSchedule batch={batch} s={s} onDone={() => setTab('exams')} /></Panel>}
           {tab === 'questions' && <QuestionBank />}
         </div>
       </div>
+      {planFor && <PlanExamModal batch={batch} source={planFor.source} onClose={() => setPlanFor(null)} onPicked={(id) => { setPlanFor(null); plan(id); }} />}
     </ProctorShell>
   );
 }
 
+/** Choose what to plan for a batch: an exam that is not live yet, or a copy of any exam (live, closed, another proctor's). */
+function PlanExamModal({ batch: b0, source, onClose, onPicked }: { batch: string; source?: string; onClose: () => void; onPicked?: (examId: string) => void }) {
+  const s = useStore();
+  const u = me(s)!;
+  const batches = batchesOf(s);
+  const mine = s.exams.filter((e) => canPlan(u, e));
+  const others = s.exams.filter((e) => !canPlan(u, e));
+  const first = source ? (mine.some((e) => e.id === source) ? `plan:${source}` : `copy:${source}`) : mine.find((e) => e.batch === b0) ? `plan:${mine.find((e) => e.batch === b0)!.id}` : others[0] ? `copy:${others[0].id}` : '';
+  const [batch, setBatch] = useState(b0);
+  const [pick, setPick] = useState(first);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [kind, id] = pick.split(':') as ['plan' | 'copy', string];
+  const ex = s.exams.find((e) => e.id === id);
+  const go = async () => {
+    if (!ex) return setErr('Choose an exam.');
+    let target = ex.id;
+    if (kind === 'copy') {
+      setBusy(true);
+      const r = await actions.copyExam(ex.id, batch);
+      setBusy(false);
+      if (r.error || !r.id) return setErr(r.error ?? 'The exam could not be copied.');
+      target = r.id;
+      toast({ tone: 'success', title: 'New exam ready to plan', body: `${ex.code} for ${batch} (${target})` });
+    }
+    if (onPicked && batch === b0) onPicked(target);
+    else { onClose(); actions.navigate({ name: 'proctor-batch', batch, tab: 'plan', examId: target }); }
+  };
+  const label = (e: Exam) => `${e.code} · ${e.title} — ${e.batch}, ${e.status}`;
+  return (
+    <Modal open onClose={onClose} title="Plan an exam"
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button id="plan-continue" onClick={go} disabled={!ex || busy}>{busy ? 'Creating…' : kind === 'copy' ? 'Create and plan' : 'Continue to timings'}</Button></>}>
+      <div className="space-y-4" data-testid="plan-exam-modal">
+        <Field label="For batch"><select id="pe-batch" className={inputCls} value={batch} onChange={(x) => { setBatch(x.target.value); setErr(''); }}>{batches.map((v) => <option key={v}>{v}</option>)}</select></Field>
+        <Field label="Exam" hint="Not live yet: you plan that exam itself. Copy: a new exam with the same questions, length, rules and pass mark; you then choose its day, times and slots.">
+          <select id="pe-exam" className={inputCls} value={pick} onChange={(x) => { setPick(x.target.value); setErr(''); }}>
+            {!mine.length && !others.length && <option value="">No exams yet</option>}
+            {mine.length > 0 && <optgroup label="Not live yet — plan it">{mine.map((e) => <option key={e.id} value={`plan:${e.id}`}>{label(e)}</option>)}</optgroup>}
+            {others.length > 0 && <optgroup label="Copy for this batch — live, closed or others’ exams">{others.map((e) => <option key={e.id} value={`copy:${e.id}`}>{label(e)}</option>)}</optgroup>}
+          </select>
+        </Field>
+        {ex && (
+          <p className="rounded-lg bg-ink-50 px-3 py-2 text-[13px] text-ink-700 ring-1 ring-ink-200" data-testid="pe-summary">
+            {kind === 'copy' ? <>A new exam <b>{ex.code}</b> for <b>{batch}</b>: {ex.questionIds.length} questions, {ex.durationMin} minutes, pass mark {ex.passMark}%, closes after {ex.rules.tabSwitchLimit} warnings. The original is not changed.</>
+              : ex.batch !== batch ? <>Planning moves <b>{ex.code}</b> from {ex.batch} to <b>{batch}</b>.</> : <>Next: choose the day, the times and the slots for <b>{ex.code}</b>.</>}
+          </p>
+        )}
+        {err && <p id="pe-error" role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700 ring-1 ring-red-200">{err}</p>}
+      </div>
+    </Modal>
+  );
+}
+
 const Panel = ({ children }: { children: ReactNode }) => <div className="space-y-5 rounded-xl bg-white p-5 shadow-sm ring-1 ring-ink-200">{children}</div>;
-const NoExam = () => <p className="text-sm text-ink-600">You have no exams to plan. Exams you are assigned to appear here until they go live.</p>;
+const NoExam = ({ onPlan }: { onPlan: () => void }) => (
+  <div className="flex flex-wrap items-center gap-3"><p className="text-sm text-ink-600">You have no exams to plan yet. Plan one from an existing exam.</p><Button size="sm" onClick={onPlan}><CalendarPlus size={15} />Plan exam</Button></div>
+);
 const Msg = ({ err, ok }: { err?: string; ok?: string }) => err ? <p id="plan-error" role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-[13px] font-medium text-red-700 ring-1 ring-red-200"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{err}</p>
   : ok ? <p id="plan-ok" className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-[13px] font-medium text-emerald-800 ring-1 ring-emerald-200"><CheckCircle2 size={15} className="mt-0.5 shrink-0" />{ok}</p> : null;
 

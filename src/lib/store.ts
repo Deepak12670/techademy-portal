@@ -505,6 +505,24 @@ export const actions = {
     if (REMOTE) void Remote.remote.saveExam(e);
     set((s) => ({ exams: s.exams.some((x) => x.id === e.id) ? s.exams.map((x) => (x.id === e.id ? e : x)) : [...s.exams, e], audit: [...s.audit, audit('exam.save', e.id, e.title)] }));
   },
+  /** Plan an exam for a batch from an existing one (live, closed or another proctor's): a new draft with the
+   *  same questions, length, rules and pass mark, assigned to the proctor. Resolves with its id, or an error. */
+  async copyExam(sourceId: string, batch: string): Promise<{ id?: string; error?: string }> {
+    const s = state, u = me(s), src = s.exams.find((x) => x.id === sourceId);
+    if (!u || (u.role !== 'proctor' && u.role !== 'admin')) return { error: 'Only proctors and admins can plan exams.' };
+    if (!src) return { error: 'Choose an exam.' };
+    if (!batch.trim()) return { error: 'Choose a batch.' };
+    if (REMOTE) return Remote.remote.copyExam(sourceId, batch.trim());
+    const n = Math.max(2400, ...s.exams.map((x) => +(/^EX-(\d+)$/.exec(x.id)?.[1] ?? 0))) + 1;
+    const week = new Date(Date.now() + 7 * 86400000);
+    const ymd = `${week.getFullYear()}-${String(week.getMonth() + 1).padStart(2, '0')}-${String(week.getDate()).padStart(2, '0')}`;
+    const e: Exam = {
+      ...src, id: `EX-${n}`, batch: batch.trim(), date: src.date > ymd ? src.date : ymd, status: 'draft', resultsReleased: false, slots: [],
+      rules: { ...src.rules }, questionIds: [...src.questionIds], proctorIds: u.role === 'admin' ? [...src.proctorIds] : [u.id],
+    };
+    set((st) => ({ exams: [...st.exams, e], audit: [...st.audit, audit('exam.copy', e.id, `from ${sourceId} for ${e.batch}`)] }));
+    return { id: e.id };
+  },
   /** A proctor plans one of their exams for a batch: day, window or slots, length, pass mark, rules.
    *  Only before the exam goes live. Resolves with an error message, or null. */
   async planExam(examId: string, plan: ExamPlan): Promise<string | null> {

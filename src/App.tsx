@@ -103,7 +103,7 @@ export default function App() {
       case 'proctor-review': return <Review attemptId={view.attemptId} />;
       case 'proctor-questions': return <ProctorQuestions />;
       case 'proctor-batches': return <Batches />;
-      case 'proctor-batch': return <BatchPage key={view.batch} batch={view.batch} tab={view.tab} examId={view.examId} />;
+      case 'proctor-batch': return <BatchPage key={view.batch + (view.examId ?? '') + (view.tab ?? '')} batch={view.batch} tab={view.tab} examId={view.examId} />;
       case 'admin': return <Admin tab={view.tab} />;
     }
   })();
