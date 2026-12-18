@@ -2,7 +2,7 @@
   "exam": {
     "id": "EX-2440", "code": "PRG-P01", "title": "Techademy Programming Fundamentals – Mixed Formats (Practice)", "batch": "CC-2026-B4",
     "windowStart": "00:00", "windowEnd": "23:59", "durationMin": 60, "shuffle": false, "status": "live", "passMark": 60, "dayOffset": 0,
-    "rules": { "webcam": true, "microphone": true, "fullscreen": true, "tabSwitchLimit": 5, "snapshotSeconds": 150, "noiseThreshold": 45, "lookAwaySeconds": 6 }
+    "rules": { "webcam": true, "microphone": true, "fullscreen": true, "tabSwitchLimit": 5, "snapshotSeconds": 150, "noiseThreshold": 45, "lookAwaySeconds": 6, "practiceRestart": true }
   },
   "questions": [
     { "id": "M01", "domain": "Python", "type": "truefalse", "marks": 1, "difficulty": "Easy", "text": "In Python, a list can be changed after it is created (it is mutable).",

@@ -72,6 +72,8 @@ export interface ProctorRules {
   snapshotSeconds: number;
   noiseThreshold: number; // 0..100
   lookAwaySeconds: number;
+  /** practice exams: a learner may restart their own attempt from the first step */
+  practiceRestart?: boolean;
 }
 
 export interface Exam {
@@ -101,7 +103,7 @@ export interface ExamSlot { id: string; label: string; start: string; end: strin
 /** What a proctor sets for a batch's exam (Batches → open a batch). Missing fields keep their value. */
 export interface ExamPlan {
   batch?: string; date?: string; windowStart?: string; windowEnd?: string; slots?: ExamSlot[];
-  durationMin?: number; passMark?: number; rules?: Partial<Pick<ProctorRules, 'webcam' | 'microphone' | 'fullscreen' | 'screenShare' | 'tabSwitchLimit'>>;
+  durationMin?: number; passMark?: number; rules?: Partial<Pick<ProctorRules, 'webcam' | 'microphone' | 'fullscreen' | 'screenShare' | 'tabSwitchLimit' | 'practiceRestart'>>;
   timeZone?: string;
 }
 

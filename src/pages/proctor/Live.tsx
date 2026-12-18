@@ -10,6 +10,7 @@ import { ProctorShell } from '../../components/Shell';
 import { Button, Counter, Empty, RiskBadge, SeverityBadge, SimTag, Tabs, ago, cx, fmtTime, initials, inputCls } from '../../components/ui';
 import { AnnounceModal, MessageModal, QuickReplies } from '../../components/proctor';
 import { LiveTile } from '../../components/LiveVideo';
+import { leftSentence, phaseOf } from './Batches';
 
 type Filter = 'all' | 'high' | 'medium' | 'low' | 'disconnected';
 type Sort = 'risk' | 'progress' | 'name' | 'activity';
@@ -22,7 +23,7 @@ export default function Live() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('risk');
   const [q, setQ] = useState('');
-  const [announce, setAnnounce] = useState(false);
+  const [announce, setAnnounce] = useState<false | { initial: string }>(false);
   const [msgTarget, setMsgTarget] = useState<{ attemptId: string; examId: string; name: string } | null>(null);
   const [side, setSide] = useState<'alerts' | 'messages'>('alerts');
   // live camera video in the tiles (each tile connects while it is on screen); remembered on this device
@@ -85,7 +86,17 @@ export default function Live() {
                 </div>
               </div>
               <div className="ml-auto flex items-center gap-3">
-                <Button onClick={() => setAnnounce(true)}><Megaphone size={16} />Announce to all</Button>
+                {(() => {
+                  const p = phaseOf(exam, s.now);
+                  return (
+                    <div className={cx('rounded-lg px-3 py-1.5', p.key === 'running' ? 'bg-red-50 ring-1 ring-red-200' : 'bg-ink-50 ring-1 ring-ink-200')} data-testid="live-time-left">
+                      <p className="text-[10.5px] font-medium text-ink-500">{exam.batch} · time left</p>
+                      <p className={cx('font-mono text-[17px] font-semibold tabular-nums leading-tight', p.key === 'running' ? 'text-red-700' : 'text-ink-700')}>{p.key === 'running' ? p.label.replace(/ left$/, '') : p.label}</p>
+                    </div>
+                  );
+                })()}
+                <Button variant="secondary" id="announce-time" onClick={() => { const p = phaseOf(exam, s.now); setAnnounce({ initial: p.left !== undefined && p.key === 'running' ? leftSentence(p.left) : '' }); }}><Clock size={16} />Announce time left</Button>
+                <Button onClick={() => setAnnounce({ initial: '' })}><Megaphone size={16} />Announce to all</Button>
               </div>
             </div>
             {/* stats */}
@@ -158,7 +169,7 @@ export default function Live() {
               </div>
             </aside>
           </div>
-          <AnnounceModal examId={exam.id} open={announce} onClose={() => setAnnounce(false)} count={counts.progress} />
+          <AnnounceModal examId={exam.id} open={!!announce} initial={announce ? announce.initial : ''} onClose={() => setAnnounce(false)} count={counts.progress} />
           <MessageModal target={msgTarget} onClose={() => setMsgTarget(null)} />
         </>
       )}

@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, ArrowLeft, CalendarPlus, Copy, BookOpen, CalendarClock, CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, Plus, Radio, Settings2, Shuffle, Trash2, Upload, Users,
+  AlertTriangle, ArrowLeft, CalendarPlus, Copy, Megaphone, BookOpen, CalendarClock, CheckCircle2, ChevronRight, Clock, Download, FileSpreadsheet, Plus, Radio, Settings2, Shuffle, Trash2, Upload, Users,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { actions, applyPlan, me, planProblem, toast, useStore, windowAt, type BatchTab, type State } from '../../lib/store';
@@ -7,6 +7,7 @@ import type { Exam, ExamSlot, User } from '../../lib/types';
 import { ProctorShell } from '../../components/Shell';
 import { Button, Empty, Field, Modal, Pill, Tabs, cx, fmtDate, inputCls } from '../../components/ui';
 import { QuestionBank } from '../staff/QuestionBank';
+import { AnnounceModal } from '../../components/proctor';
 import { readTable, TABLE_FILE_ACCEPT } from '../../lib/questionFiles';
 import { parseSchedule, scheduleTemplate, splitEvenly, type PlannedExam } from '../../lib/scheduleImport';
 
@@ -21,6 +22,14 @@ export function fmtLeft(ms: number) {
 }
 /** "02:15:08" */
 const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60].map((x) => String(x).padStart(2, '0')).join(':'); };
+
+/** "2 hours 15 minutes left." for an announcement */
+export function leftSentence(ms: number) {
+  const m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60), r = m % 60;
+  const part = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (m < 1) return 'Less than a minute left. Submit your exam now.';
+  return `${h ? part(h, 'hour') + (r ? ' ' + part(r, 'minute') : '') : part(r, 'minute')} left until the exam closes.`;
+}
 
 type Phase = { key: 'running' | 'over' | 'upcoming' | 'passed' | 'closed' | 'draft'; label: string; tone: 'red' | 'amber' | 'blue' | 'slate' | 'green'; left?: number; pct?: number };
 
@@ -109,8 +118,10 @@ function ExamRow({ e, p, s, onPlan, onCopy }: { e: Exam; p: Phase; s: State; onP
   const at = Object.values(s.attempts).filter((a) => a.examId === e.id);
   const writing = at.filter((a) => a.status === 'in_progress' || a.status === 'disconnected').length;
   const done = at.filter((a) => a.status === 'submitted' || a.status === 'terminated').length;
+  const [ann, setAnn] = useState<string | null>(null);
   return (
     <li className="px-5 py-3.5" data-testid="batch-exam" data-exam={e.id}>
+      {ann !== null && <AnnounceModal examId={e.id} open initial={ann} onClose={() => setAnn(null)} count={writing} />}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <div className="min-w-[260px] flex-1">
           <p className="font-medium text-ink-900">{e.title}</p>
@@ -130,6 +141,7 @@ function ExamRow({ e, p, s, onPlan, onCopy }: { e: Exam; p: Phase; s: State; onP
         </div>
         <Pill tone={e.status === 'live' ? 'red' : e.status === 'scheduled' ? 'blue' : 'slate'} className="capitalize">{e.status}</Pill>
         <div className="ml-auto flex items-center gap-2">
+          {p.key === 'running' && p.left !== undefined && <Button size="sm" variant="secondary" data-testid="announce-left" onClick={() => setAnn(leftSentence(p.left!))}><Megaphone size={14} />Announce time left</Button>}
           {e.status === 'live' && <Button size="sm" variant="secondary" onClick={() => actions.navigate({ name: 'proctor-live' })}><Radio size={14} />Watch live</Button>}
           {canPlan(u, e) && onPlan && <Button size="sm" variant="secondary" onClick={onPlan} data-testid="plan-row"><CalendarPlus size={14} />Plan</Button>}
           {!canPlan(u, e) && onCopy && <Button size="sm" variant="secondary" onClick={onCopy} data-testid="copy-row" title="Plan a new exam like this one for a batch: same questions, length and rules"><Copy size={14} />Plan a copy</Button>}
@@ -395,7 +407,7 @@ function PlanForm({ exam, batch, learners, s }: { exam: Exam; batch: string; lea
 /* ---------------------------------------------------------------- rules */
 function RulesForm({ exam }: { exam: Exam; s: State }) {
   const [dur, setDur] = useState(String(exam.durationMin)), [pass, setPass] = useState(String(exam.passMark)), [lim, setLim] = useState(String(exam.rules.tabSwitchLimit || 5));
-  const [flags, setFlags] = useState({ webcam: exam.rules.webcam, microphone: exam.rules.microphone, fullscreen: exam.rules.fullscreen, screenShare: exam.rules.screenShare !== false });
+  const [flags, setFlags] = useState({ webcam: exam.rules.webcam, microphone: exam.rules.microphone, fullscreen: exam.rules.fullscreen, screenShare: exam.rules.screenShare !== false, practiceRestart: !!exam.rules.practiceRestart });
   const [msg, setMsg] = useState<{ err?: string; ok?: string }>({});
   const save = async () => {
     const err = await actions.planExam(exam.id, { durationMin: Number(dur), passMark: Number(pass), rules: { ...flags, tabSwitchLimit: Number(lim) } });
@@ -420,6 +432,7 @@ function RulesForm({ exam }: { exam: Exam; s: State }) {
         {flag('microphone', 'Microphone on', 'Talking is detected and counts as a warning.')}
         {flag('fullscreen', 'Full screen', 'Leaving full screen counts as a warning.')}
         {flag('screenShare', 'Share entire screen', 'The proctor sees the learner’s screen live.')}
+        {flag('practiceRestart', 'Practice: learners may restart', 'A “Restart demo exam” button starts the exam again from step 1 (consent, checks, photo). Their old answers are deleted.')}
       </div>
       <Msg {...msg} />
       <div className="flex justify-end"><Button id="rules-save" onClick={save}>Save rules</Button></div>

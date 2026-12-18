@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { actions, examOf, hasCoding, toast, useStore } from '../../lib/store';
 import { isAnswered } from '../../../shared/grading';
 import { LearnerShell } from '../../components/Shell';
+import { RestartExam } from '../../components/RestartExam';
 import { Button, Card, fmtTime, hms, inputCls } from '../../components/ui';
 
 export default function Done({ attemptId }: { attemptId: string }) {
@@ -109,7 +110,10 @@ export default function Done({ attemptId }: { attemptId: string }) {
                 )}
               </div>
             )}
-            <Button variant="secondary" className="mt-6" onClick={() => actions.navigate({ name: 'learner-home' })}><ArrowLeft size={16} />Back to my exams</Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              <Button variant="secondary" onClick={() => actions.navigate({ name: 'learner-home' })}><ArrowLeft size={16} />Back to my exams</Button>
+              <RestartExam attempt={a} />
+            </div>
           </div>
         </Card>
       </motion.div>

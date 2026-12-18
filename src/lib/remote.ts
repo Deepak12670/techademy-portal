@@ -545,3 +545,9 @@ export function liveListen(attemptId: string, cb: (r: LiveSignalRow) => void): (
   void tick();
   return () => { stopped = true; window.clearTimeout(timer); void db().removeChannel(ch); };
 }
+
+/** Reloads the attempts now (after a restart made a new one). */
+export async function reloadAttempts() {
+  const attempts = await loadAttempts(host.get().users);
+  host.set(() => ({ attempts }));
+}

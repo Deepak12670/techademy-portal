@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { CalendarDays, CheckCircle2, Clock, FileQuestion, Lock, PlayCircle, ShieldCheck, Trophy } from 'lucide-react';
 import { actions, paperSummary, me, useStore, examOf, slotOf, slotProblem } from '../../lib/store';
 import { LearnerShell } from '../../components/Shell';
+import { RestartExam } from '../../components/RestartExam';
 import { Button, Card, Pill, fmtDate } from '../../components/ui';
 
 export default function LearnerHome() {
@@ -53,7 +54,10 @@ export default function LearnerHome() {
                         <PlayCircle size={18} />{a.status === 'not_started' ? 'Begin check-in' : 'Resume exam'}
                       </Button>
                     ) : a.status === 'submitted' || a.status === 'terminated' ? (
-                      <Button variant="secondary" onClick={() => actions.navigate({ name: 'learner-done', attemptId: a.id })}><CheckCircle2 size={16} />View status</Button>
+                      <div className="flex flex-col items-stretch gap-2">
+                        <Button variant="secondary" onClick={() => actions.navigate({ name: 'learner-done', attemptId: a.id })}><CheckCircle2 size={16} />View status</Button>
+                        <RestartExam attempt={a} size="sm" />
+                      </div>
                     ) : (
                       <Pill><Lock size={12} />Opens {fmtDate(e.date)}</Pill>
                     )}

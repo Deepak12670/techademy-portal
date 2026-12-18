@@ -1111,7 +1111,8 @@
     "tabSwitchLimit": 5,
     "snapshotSeconds": 150,
     "noiseThreshold": 45,
-    "lookAwaySeconds": 6
+    "lookAwaySeconds": 6,
+    "practiceRestart": true
    },
    "status": "live",
    "passMark": 70,
@@ -1339,7 +1340,8 @@
     "tabSwitchLimit": 5,
     "snapshotSeconds": 150,
     "noiseThreshold": 45,
-    "lookAwaySeconds": 6
+    "lookAwaySeconds": 6,
+    "practiceRestart": true
    },
    "questionIds": [
     "M01",

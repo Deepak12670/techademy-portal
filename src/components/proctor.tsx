@@ -50,9 +50,9 @@ export function MessageModal({ target, onClose }: { target: { attemptId: string;
   );
 }
 
-export function AnnounceModal({ examId, open, onClose, count }: { examId: string; open: boolean; onClose: () => void; count: number }) {
-  const [text, setText] = useState('');
-  useEffect(() => { if (open) setText(''); }, [open]);
+export function AnnounceModal({ examId, open, onClose, count, initial = '', presets = [] }: { examId: string; open: boolean; onClose: () => void; count: number; initial?: string; presets?: string[] }) {
+  const [text, setText] = useState(initial);
+  useEffect(() => { if (open) setText(initial); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = () => {
     actions.sendMessage({ examId, from: 'proctor', fromName: 'Proctor', kind: 'announcement', text: text.trim() });
     toast({ tone: 'success', title: 'Announcement sent', body: `Delivered to ${count} candidates in progress.` });
@@ -62,7 +62,7 @@ export function AnnounceModal({ examId, open, onClose, count }: { examId: string
     <Modal open={open} onClose={onClose} title={<span className="flex items-center gap-2"><Megaphone size={18} className="text-brand-600" />Announce to all candidates</span>}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={send} disabled={!text.trim()}><Megaphone size={15} />Send to {count}</Button></>}>
       <div className="flex flex-wrap gap-1.5">
-        {['15 minutes left.', '5 minutes left. Please review your marked questions.', 'Question 7 has been corrected. Please re-read it.', 'Please keep your camera uncovered for the rest of the exam.'].map((t) => (
+        {[...presets, '15 minutes left.', '5 minutes left. Please review your marked questions.', 'Question 7 has been corrected. Please re-read it.', 'Please keep your camera uncovered for the rest of the exam.'].map((t) => (
           <button key={t} onClick={() => setText(t)} className="rounded-full bg-ink-100 px-2.5 py-1 text-[12px] text-ink-700 hover:bg-ink-200">{t}</button>
         ))}
       </div>

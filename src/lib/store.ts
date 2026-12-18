@@ -63,7 +63,7 @@ export interface State extends SeedState {
 /** Demo accounts all start with this password. */
 export const DEMO_PASSWORD = 'Demo@2026';
 
-const KEY = 'techademy-demo-v5'; // bump when the seed changes so saved demos pick it up
+const KEY = 'techademy-demo-v6'; // bump when the seed changes so saved demos pick it up
 const TAB = Math.random().toString(36).slice(2);
 
 const emptyState = (): State => ({
@@ -722,20 +722,29 @@ export const actions = {
       Remote.refreshTable('attempts'); Remote.refreshTable('events'); Remote.refreshTable('messages');
       return null;
     }
-    const label = `${userOf(a).name} · ${examOf(a).code}`;
-    set((s) => ({
-      attempts: { ...s.attempts, [attemptId]: {
-        id: a.id, examId: a.examId, userId: a.userId, attemptNo: a.attemptNo, status: 'not_started', extraSec: 0, pausedMs: 0,
-        questionOrder: [], currentIndex: 0, answers: {}, marked: [], flagged: false,
-        identity: { status: 'not_checked', simulated: !a.live }, camera: 'off', mic: 'off', face: 'unknown',
-        lastActivity: 'Not started', lastActivityAt: Date.now(), hue: a.hue, live: a.live, notes: [],
-      } },
-      events: s.events.filter((e) => e.attemptId !== attemptId),
-      messages: s.messages.filter((m) => m.attemptId !== attemptId),
-      audit: [...s.audit, audit('attempt.reset', label)],
-    }));
-    try { Object.keys(sessionStorage).filter((k) => k.includes(attemptId)).forEach((k) => sessionStorage.removeItem(k)); } catch { /* */ }
+    wipeLocal(attemptId, 'attempt.reset');
     return null;
+  },
+  /**
+   * Learner: restart their own attempt of a practice exam from the first step (consent, system check, photo).
+   * Only when the exam's rule "Learners may restart (practice)" is on and the exam is live.
+   * Resolves with the attempt to open next (a new id on the server), or an error.
+   */
+  async restartAttempt(attemptId: string): Promise<{ id?: string; error?: string }> {
+    const a = state.attempts[attemptId];
+    if (!a || a.userId !== me()?.id) return { error: 'Not found.' };
+    const e = examOf(a);
+    if (e.rules.practiceRestart !== true) return { error: 'This exam cannot be restarted. Ask your proctor.' };
+    if (e.status !== 'live') return { error: 'The exam is not open.' };
+    if (REMOTE) {
+      const r = await Remote.remote.callApi('/api/learner/restart', { attemptId });
+      const d = r.data as { error?: string; attemptId?: string } | null;
+      if (r.status !== 200) return { error: d?.error ?? `Restart failed (${r.status}).` };
+      await Remote.reloadAttempts();
+      return { id: d?.attemptId };
+    }
+    wipeLocal(attemptId, 'attempt.restart');
+    return { id: attemptId };
   },
   resetDemo() {
     try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY + '-session'); } catch { /* */ }
@@ -908,6 +917,24 @@ export function applyPlan(e: Exam, p: ExamPlan): Exam {
     next.windowEnd = slots.map((x) => x.end).sort().reverse()[0];
   }
   return next;
+}
+
+/** Demo: an attempt back to "not started", with its events and messages gone. */
+function wipeLocal(attemptId: string, action: string) {
+  const a = state.attempts[attemptId];
+  const label = `${userOf(a).name} · ${examOf(a).code}`;
+  set((s) => ({
+    attempts: { ...s.attempts, [attemptId]: {
+      id: a.id, examId: a.examId, userId: a.userId, attemptNo: a.attemptNo, status: 'not_started', extraSec: 0, pausedMs: 0,
+      questionOrder: [], currentIndex: 0, answers: {}, marked: [], flagged: false,
+      identity: { status: 'not_checked', simulated: !a.live }, camera: 'off', mic: 'off', face: 'unknown',
+      lastActivity: 'Not started', lastActivityAt: Date.now(), hue: a.hue, live: a.live, notes: [],
+    } },
+    events: s.events.filter((e) => e.attemptId !== attemptId),
+    messages: s.messages.filter((m) => m.attemptId !== attemptId),
+    audit: [...s.audit, audit(action, label)],
+  }));
+  try { Object.keys(sessionStorage).filter((k) => k.includes(attemptId)).forEach((k) => sessionStorage.removeItem(k)); } catch { /* */ }
 }
 
 /** Why a planned exam is not allowed, or null. `before` is the exam as it is now. */

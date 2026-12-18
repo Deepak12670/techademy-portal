@@ -116,7 +116,7 @@ export function buildSeed(now = Date.now()): SeedState {
     {
       id: 'EX-2412', code: 'SAA-P01', title: 'Techademy Cloud Solutions Architect – Associate (Practice)', batch: 'CC-2026-B4', date: ymd(today),
       windowStart: hhmm(liveExamStartedAt - 15 * 60_000), windowEnd: hhmm(liveExamStartedAt + 150 * 60_000), durationMin: 60,
-      questionIds: allIds, shuffle: true, rules: { ...defaultRules }, status: 'live', proctorIds: ['u-jordan', 'u-mira'], resultsReleased: false, passMark: 70,
+      questionIds: allIds, shuffle: true, rules: { ...defaultRules, practiceRestart: true }, status: 'live', proctorIds: ['u-jordan', 'u-mira'], resultsReleased: false, passMark: 70,
     },
     {
       id: 'EX-2398', code: 'CPF-M02', title: 'Techademy Cloud Practitioner Foundations', batch: 'CC-2026-B4', date: addDays(-7),

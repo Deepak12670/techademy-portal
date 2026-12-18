@@ -311,6 +311,9 @@ function ExamEditor({ initial, isNew, onClose }: { initial: Exam; isNew: boolean
               </label>
             ))}
           </div>
+          <label className={cx('flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-[13px] ring-1', e.rules.practiceRestart ? 'bg-brand-50 ring-brand-300 text-brand-800' : 'ring-ink-200 text-ink-600')}>
+            <input id="ex-practice-restart" type="checkbox" checked={!!e.rules.practiceRestart} onChange={(x) => rule({ practiceRestart: x.target.checked })} className="h-4 w-4 rounded" />Practice exam: learners may restart it from the first step
+          </label>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Close the exam after warnings" hint="Every rule break counts (other faces, tab switch, talking…). 0 = never"><input id="ex-tabs" type="number" min={0} className={inputCls} value={e.rules.tabSwitchLimit} onChange={(x) => rule({ tabSwitchLimit: +x.target.value })} /></Field>
             <Field label="Snapshot every (s)"><input id="ex-snap" type="number" min={30} className={inputCls} value={e.rules.snapshotSeconds} onChange={(x) => rule({ snapshotSeconds: +x.target.value })} /></Field>
